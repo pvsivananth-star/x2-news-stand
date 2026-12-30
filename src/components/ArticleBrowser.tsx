@@ -1,5 +1,6 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useRef } from 'react';
-import { Modal, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, SafeAreaView, StyleSheet, View } from 'react-native';
 import WebView, { type WebViewProps } from 'react-native-webview';
 import type { Palette } from '@/src/components/palette';
 
@@ -63,7 +64,7 @@ export function ArticleBrowser({ url, onClose, palette }: ArticleBrowserProps) {
             onPress={onClose}
             style={[styles.closeButton, { backgroundColor: palette.soft, borderColor: palette.border }]}
           >
-            <Text style={[styles.closeText, { color: palette.title }]}>✕</Text>
+            <Ionicons name="close" size={24} color={palette.title} />
           </Pressable>
         </View>
       </SafeAreaView>
@@ -93,10 +94,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-  },
-  closeText: {
-    fontSize: 18,
-    fontWeight: '800',
-    lineHeight: 18,
   },
 });

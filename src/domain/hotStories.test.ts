@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hotFirst, publisherOf, withHeat } from './hotStories.ts';
+import { hotFirst, publisherName, publisherOf, withHeat } from './hotStories.ts';
 import type { Article } from './types.ts';
 
 const NOW = 1_800_000_000_000;
@@ -48,6 +48,12 @@ test('one topic takes one hot place', () => {
   const { stories, hotCount } = hotFirst(withHeat(items, NOW));
   assert.equal(hotCount, 2);
   assert.deepEqual(stories.map((s) => s.id), ['a', 'c', 'b']);
+});
+
+test('publisher names drop the feed section', () => {
+  assert.equal(publisherName('The Hindu - Home'), 'The Hindu');
+  assert.equal(publisherName('The Economic Times - Top stories'), 'The Economic Times');
+  assert.equal(publisherName('Al Jazeera English'), 'Al Jazeera English');
 });
 
 test('at most ten hot stories, and none are lost', () => {

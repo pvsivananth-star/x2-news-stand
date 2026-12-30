@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -12,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { getPalette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
 import { CATEGORY_OPTIONS } from '@/src/data/feedData';
 import type { CategoryId } from '@/src/domain/types';
 import {
@@ -120,7 +122,7 @@ export default function SettingsScreen() {
             style={[styles.dropdownButton, { backgroundColor: palette.soft, borderColor: palette.soft }]}
           >
             <Text style={[styles.dropdownText, { color: palette.title }]}>{selectedLanguageLabel}</Text>
-            <Text style={[styles.dropdownCaret, { color: palette.title }]}>▾</Text>
+            <Ionicons name="chevron-down" size={18} color={palette.muted} />
           </Pressable>
 
           <Modal
@@ -221,7 +223,7 @@ export default function SettingsScreen() {
                 onPress={() => applyRefresh(minutes)}
                 style={[styles.optionButton, { backgroundColor: refreshInterval === minutes ? palette.accent : palette.soft }]}
               >
-                <Text style={[styles.optionText, { color: refreshInterval === minutes ? palette.onAccent : palette.title }]}>{minutes}m</Text>
+                <Text style={[styles.optionText, { color: refreshInterval === minutes ? palette.onAccent : palette.title }]}>{minutes} min</Text>
               </Pressable>
             ))}
           </View>
@@ -299,7 +301,7 @@ export default function SettingsScreen() {
                 onPress={() => setDisclaimerVisible(false)}
                 style={[styles.closeButton, { backgroundColor: palette.soft, borderColor: palette.soft }]}
               >
-                <Text style={[styles.closeButtonText, { color: palette.title }]}>✕</Text>
+                <Ionicons name="close" size={20} color={palette.title} />
               </Pressable>
             </View>
 
@@ -347,8 +349,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '800',
+    fontSize: 24,
+    ...fonts.bold,
   },
   middleSection: {
     flex: 1,
@@ -378,10 +380,12 @@ const styles = StyleSheet.create({
     minWidth: 120,
   },
   actionText: {
-    fontWeight: '700',
+    fontSize: 15,
+    ...fonts.semiBold,
   },
   primaryActionText: {
-    fontWeight: '800',
+    fontSize: 15,
+    ...fonts.bold,
   },
   section: {
     borderRadius: 18,
@@ -391,10 +395,12 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    ...fonts.semiBold,
     marginBottom: 4,
   },
   sectionHint: {
+    ...fonts.regular,
+    fontSize: 14,
     marginBottom: 12,
   },
   primaryButton: {
@@ -404,8 +410,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   primaryText: {
+    fontSize: 15,
     color: '#111827',
-    fontWeight: '800',
+    ...fonts.bold,
   },
   toggleGrid: {
     flexDirection: 'row',
@@ -426,12 +433,16 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   toggleLabel: {
-    fontWeight: '600',
+    fontSize: 15,
+    ...fonts.semiBold,
   },
   switchValue: {
-    fontWeight: '700',
+    fontSize: 15,
+    ...fonts.semiBold,
   },
   input: {
+    ...fonts.regular,
+    fontSize: 15,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
@@ -452,7 +463,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   optionText: {
-    fontWeight: '700',
+    textTransform: 'capitalize',
+    fontSize: 15,
+    ...fonts.semiBold,
   },
   dropdownButton: {
     marginTop: 10,
@@ -465,20 +478,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   dropdownText: {
-    fontWeight: '700',
+    fontSize: 15,
+    ...fonts.semiBold,
     flex: 1,
-  },
-  dropdownCaret: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginLeft: 8,
-  },
-  dropdownList: {
-    marginTop: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    maxHeight: 260,
-    overflow: 'hidden',
   },
   dropdownItem: {
     borderRadius: 10,
@@ -486,14 +488,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   dropdownItemText: {
-    fontWeight: '600',
+    fontSize: 15,
+    ...fonts.semiBold,
   },
   linkButton: {
     marginTop: 10,
   },
   linkText: {
+    fontSize: 15,
     textDecorationLine: 'underline',
-    fontWeight: '700',
+    ...fonts.semiBold,
   },
   modalBackdrop: {
     flex: 1,
@@ -520,7 +524,7 @@ const styles = StyleSheet.create({
   },
   optionSheetTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    ...fonts.bold,
     flex: 1,
   },
   closeChip: {
@@ -529,7 +533,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   closeChipText: {
-    fontWeight: '700',
+    fontSize: 15,
+    ...fonts.semiBold,
   },
   optionSheetList: {
     maxHeight: 420,
@@ -557,7 +562,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    ...fonts.bold,
     flex: 1,
   },
   closeButton: {
@@ -568,10 +573,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  closeButtonText: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
   disclaimerScroll: {
     maxHeight: 420,
   },
@@ -579,10 +580,13 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   disclaimerText: {
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 22,
   },
   valueText: {
+    ...fonts.regular,
+    fontSize: 15,
     lineHeight: 22,
     marginTop: 6,
   },

@@ -4,7 +4,8 @@ import { IconButton } from '@/src/components/IconButton';
 import type { Palette } from '@/src/components/palette';
 import { SelectableText } from '@/src/components/SelectableText';
 import { SourceLinkList } from '@/src/components/SourceLinkList';
-import { publisherOf } from '@/src/domain/hotStories';
+import { fonts } from '@/src/components/typography';
+import { publisherName, publisherOf } from '@/src/domain/hotStories';
 import type { Article } from '@/src/domain/types';
 import type { ArticleDetailsState } from '@/src/hooks/useArticleDetails';
 
@@ -26,12 +27,12 @@ const COLLAPSED_STATE = { expanded: false };
 
 function formatRelativeTime(timestamp: number): string {
   const diffMinutes = Math.max(1, Math.round((Date.now() - timestamp) / 60000));
-  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  if (diffMinutes < 60) return `${diffMinutes}m`;
 
   const diffHours = Math.round(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffHours < 24) return `${diffHours}h`;
 
-  return `${Math.round(diffHours / 24)}d ago`;
+  return `${Math.round(diffHours / 24)}d`;
 }
 
 function countOtherSources(article: Article): number {
@@ -52,7 +53,7 @@ const NewsCardComponent = ({
   onOpenSource,
 }: NewsCardProps) => {
   const primaryUrl = article.sourceLinks[0]?.url ?? article.url;
-  const primaryName = article.sourceName || 'Source';
+  const primaryName = publisherName(article.sourceName) || 'Source';
   const otherSources = countOtherSources(article);
   const description = article.summary?.trim() ?? '';
   const loaded = details?.status === 'success' ? details : undefined;
@@ -165,7 +166,7 @@ const NewsCardComponent = ({
           ) : (
             <>
               <Text style={[styles.label, { color: palette.muted }]}>
-                {loaded ? `Summary from ${loaded.sourceName ?? primaryName}` : `Feed text from ${primaryName}`}
+                {loaded ? `Summary from ${publisherName(loaded.sourceName) || primaryName}` : `Feed text from ${primaryName}`}
               </Text>
               <SelectableText value={summary} style={bodyStyle} />
             </>
@@ -180,9 +181,10 @@ export const NewsCard = memo(NewsCardComponent);
 
 const styles = StyleSheet.create({
   heading: {
-    fontSize: 20,
-    fontWeight: '800',
-    marginTop: 10,
+    fontSize: 22,
+    ...fonts.bold,
+    lineHeight: 30,
+    marginTop: 12,
   },
   rank: {
     minWidth: 24,
@@ -191,12 +193,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     fontSize: 13,
-    fontWeight: '800',
+    ...fonts.bold,
     textAlign: 'center',
   },
   story: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   metaRow: {
     flexDirection: 'row',
@@ -210,27 +212,30 @@ const styles = StyleSheet.create({
   },
   source: {
     fontSize: 13,
-    fontWeight: '700',
+    ...fonts.semiBold,
     flexShrink: 1,
   },
   meta: {
+    ...fonts.regular,
+    flexShrink: 0,
     fontSize: 13,
     lineHeight: 18,
   },
   title: {
-    fontSize: 19,
-    fontWeight: '700',
-    lineHeight: 26,
+    fontSize: 20,
+    ...fonts.semiBold,
+    lineHeight: 28,
     marginBottom: 6,
   },
   body: {
-    fontSize: 15,
-    lineHeight: 22,
+    ...fonts.regular,
+    fontSize: 16,
+    lineHeight: 25,
     marginBottom: 8,
   },
   label: {
     fontSize: 13,
-    fontWeight: '600',
+    ...fonts.semiBold,
     marginBottom: 4,
   },
   image: {
@@ -253,6 +258,6 @@ const styles = StyleSheet.create({
   },
   retry: {
     fontSize: 14,
-    fontWeight: '600',
+    ...fonts.semiBold,
   },
 });

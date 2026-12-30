@@ -1,6 +1,9 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Palette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
+import { publisherName } from '@/src/domain/hotStories';
 import type { SourceLink } from '@/src/domain/types';
 
 interface SourceLinkListProps {
@@ -16,7 +19,7 @@ interface SourceLinkRowProps {
 }
 
 const SourceLinkRow = memo(({ link, palette, onOpenSource }: SourceLinkRowProps) => {
-  const name = link.name ?? link.sourceName ?? 'Source';
+  const name = publisherName(link.name ?? link.sourceName) || 'Source';
   const handlePress = useCallback(() => onOpenSource(link.url), [link.url, onOpenSource]);
 
   return (
@@ -34,7 +37,7 @@ const SourceLinkRow = memo(({ link, palette, onOpenSource }: SourceLinkRowProps)
           </Text>
         ) : null}
       </View>
-      <Text style={[styles.arrow, { color: palette.link }]}>→</Text>
+      <Ionicons name="chevron-forward" size={18} color={palette.muted} />
     </Pressable>
   );
 });
@@ -60,7 +63,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     fontSize: 13,
-    fontWeight: '600',
+    ...fonts.semiBold,
   },
   row: {
     minHeight: 44,
@@ -74,15 +77,12 @@ const styles = StyleSheet.create({
   },
   name: {
     fontSize: 13,
-    fontWeight: '700',
+    ...fonts.semiBold,
   },
   title: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
     marginTop: 2,
-  },
-  arrow: {
-    fontSize: 16,
-    fontWeight: '700',
   },
 });

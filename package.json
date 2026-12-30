@@ -11,6 +11,7 @@
     "test": "node --experimental-strip-types --test src/domain/*.test.ts src/config/*.test.ts src/services/*.test.ts src/state/*.test.ts"
   },
   "dependencies": {
+    "@expo-google-fonts/hind-madurai": "^0.4.1",
     "@expo/vector-icons": "~14.0.4",
     "@react-native-ml-kit/translate-text": "^0.5.0",
     "expo": "~52.0.0",

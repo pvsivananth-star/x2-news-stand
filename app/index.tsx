@@ -1,4 +1,5 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -10,23 +11,28 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewToken,
 } from 'react-native';
 import { ArticleBrowser } from '@/src/components/ArticleBrowser';
 import { CategoryPill } from '@/src/components/CategoryPill';
 import { FeedPlaceholder } from '@/src/components/FeedPlaceholder';
 import { NewsCard } from '@/src/components/NewsCard';
 import { getPalette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
 import { CATEGORY_OPTIONS, FEED_ARTICLES, refreshFeedArticles, type CategoryOption } from '@/src/data/feedData';
 import { hotFirst } from '@/src/domain/hotStories';
 import type { Article, CategoryId } from '@/src/domain/types';
 import { useArticleDetails } from '@/src/hooks/useArticleDetails';
+import { useAppSettings } from '@/src/hooks/useAppSettings';
 import { useAppTheme } from '@/src/hooks/useAppTheme';
-import { appSettings, DEFAULT_CATEGORY_STATE, hydrateSettings } from '@/src/state/appSettings';
-import { translateText } from '@/src/services/translation';
+import { hydrateSettings } from '@/src/state/appSettings';
+import { onBrowserTranslatorReady, translateLongText, translateText } from '@/src/services/translation';
 
 const DEFAULT_CATEGORY: CategoryId = 'top-stories';
 /** Stories translated at once, so a long feed does not flood the translator. */
 const TRANSLATION_WORKERS = 4;
+/** Only stories near the reader are translated: the free services limit how much can be sent. */
+const TRANSLATE_AHEAD = 20;
 const getItemId = (item: { id: string }): string => item.id;
 
 export default function HomeScreen() {
@@ -43,13 +49,15 @@ export default function HomeScreen() {
   const { themeMode } = useAppTheme();
   const router = useRouter();
 
-  const enabledCategories = appSettings.enabledCategories ?? DEFAULT_CATEGORY_STATE;
+  const { enabledCategories, refreshIntervalMinutes, translationLanguage } = useAppSettings();
   const visibleCategories = useMemo(
     () => CATEGORY_OPTIONS.filter((option) => enabledCategories[option.id] !== false),
     [enabledCategories],
   );
-  const translationLanguage = appSettings.translationLanguage ?? '';
   const [translatedArticleMap, setTranslatedArticleMap] = useState<Record<string, { title: string; summary: string }>>({});
+  const [translationRetry, setTranslationRetry] = useState(0);
+  const [translationFailed, setTranslationFailed] = useState(false);
+  const [translateLimit, setTranslateLimit] = useState(TRANSLATE_AHEAD);
   const [translatedDetailMap, setTranslatedDetailMap] = useState<Record<string, string>>({});
   const translationCacheRef = useRef<Map<string, string>>(new Map());
   const detailTranslationQueueRef = useRef<Set<string>>(new Set());
@@ -57,15 +65,13 @@ export default function HomeScreen() {
   useEffect(() => {
     translationCacheRef.current.clear();
     detailTranslationQueueRef.current.clear();
+    setTranslationFailed(false);
     setTranslatedArticleMap({});
     setTranslatedDetailMap({});
   }, [translationLanguage]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void hydrateSettings();
-    }, []),
-  );
+  useEffect(() => onBrowserTranslatorReady(() => setTranslationRetry((count) => count + 1)), []);
+
   const palette = getPalette(themeMode);
 
   const refreshFeed = useCallback(async (options?: { force?: boolean; silent?: boolean }) => {
@@ -98,8 +104,8 @@ export default function HomeScreen() {
 
     refreshTimerRef.current = setInterval(() => {
       void refreshFeed({ silent: true });
-    }, Math.max(1, appSettings.refreshIntervalMinutes) * 60 * 1000);
-  }, [appSettings.refreshIntervalMinutes, refreshFeed]);
+    }, Math.max(1, refreshIntervalMinutes) * 60 * 1000);
+  }, [refreshIntervalMinutes, refreshFeed]);
 
   const translateTextSnapshot = useCallback(async (value: string): Promise<string> => {
     const cleanText = value?.trim() ?? '';
@@ -115,6 +121,10 @@ export default function HomeScreen() {
 
     try {
       const translated = await translateText(cleanText, translationLanguage);
+      setTranslationFailed(translated === null);
+      if (translated === null) {
+        return value;
+      }
       if (translated !== cleanText) {
         translationCacheRef.current.set(cacheKey, translated);
       }
@@ -154,34 +164,6 @@ export default function HomeScreen() {
       return;
     }
 
-    let cancelled = false;
-    const queue = items.values();
-    const translateNext = async (): Promise<void> => {
-      for (const article of queue) {
-        if (cancelled) return;
-        const translated = await translateArticle(article);
-        if (cancelled) return;
-        setTranslatedArticleMap((current) => ({
-          ...current,
-          [article.id]: {
-            title: translated.title,
-            summary: translated.summary ?? '',
-          },
-        }));
-      }
-    };
-    for (let worker = 0; worker < TRANSLATION_WORKERS; worker += 1) void translateNext();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [items, translationLanguage, translateArticle]);
-
-  useEffect(() => {
-    if (!translationLanguage) {
-      return;
-    }
-
     const detailTasks = Object.entries(detailsByArticleId).map(async ([articleId, detailState]) => {
       if (detailState.status !== 'success' || !detailState.details.summary || detailTranslationQueueRef.current.has(articleId)) {
         return;
@@ -189,7 +171,7 @@ export default function HomeScreen() {
 
       detailTranslationQueueRef.current.add(articleId);
       try {
-        const translated = await translateTextSnapshot(detailState.details.summary);
+        const translated = await translateLongText(detailState.details.summary, translateTextSnapshot);
         setTranslatedDetailMap((current) => ({
           ...current,
           [articleId]: translated,
@@ -200,7 +182,7 @@ export default function HomeScreen() {
     });
 
     void Promise.allSettled(detailTasks);
-  }, [detailsByArticleId, translationLanguage, translateTextSnapshot]);
+  }, [detailsByArticleId, translationLanguage, translateTextSnapshot, translationRetry]);
 
   useEffect(() => {
     void hydrateSettings().then(() => {
@@ -248,6 +230,44 @@ export default function HomeScreen() {
 
   const { stories, hotCount } = useMemo(() => hotFirst(filteredItems), [filteredItems]);
 
+  useEffect(() => {
+    if (!translationLanguage) {
+      return;
+    }
+
+    let cancelled = false;
+    const queue = stories.slice(0, translateLimit).values();
+    const translateNext = async (): Promise<void> => {
+      for (const article of queue) {
+        if (cancelled) return;
+        const translated = await translateArticle(article);
+        if (cancelled) return;
+        const next = { title: translated.title, summary: translated.summary ?? '' };
+        setTranslatedArticleMap((current) => {
+          const known = current[article.id];
+          return known?.title === next.title && known.summary === next.summary
+            ? current
+            : { ...current, [article.id]: next };
+        });
+      }
+    };
+    for (let worker = 0; worker < TRANSLATION_WORKERS; worker += 1) void translateNext();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [stories, translateLimit, translationLanguage, translateArticle, translationRetry]);
+
+  const selectCategory = useCallback((id: CategoryId) => {
+    setActiveCategory(id);
+    setTranslateLimit(TRANSLATE_AHEAD);
+  }, []);
+  const handleViewableChange = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const last = viewableItems[viewableItems.length - 1]?.index ?? 0;
+    // Grows in steps, so scrolling does not restart translation for every story.
+    setTranslateLimit((current) => (last + TRANSLATE_AHEAD / 2 > current ? last + TRANSLATE_AHEAD : current));
+  }, []);
+
   const loadDetails = useCallback(
     (article: Article) => void loadArticleDetails(article.id, article.sourceLinks),
     [loadArticleDetails],
@@ -265,7 +285,8 @@ export default function HomeScreen() {
     : items.length === 0
       ? 'Not updated'
       : `Updated ${new Date(lastRefreshedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  const statusLabel = translationLanguage ? `${updatedLabel} · Translated` : updatedLabel;
+  const translationLabel = translationFailed ? 'Translation unavailable' : 'Translated';
+  const statusLabel = translationLanguage ? `${updatedLabel} · ${translationLabel}` : updatedLabel;
   const showRefreshSpinner = isRefreshing || isLoadingFeed;
   const retryFeed = useCallback(() => void refreshFeed(), [refreshFeed]);
 
@@ -280,7 +301,7 @@ export default function HomeScreen() {
       label={item.label}
       active={activeCategory === item.id}
       palette={palette}
-      onSelect={setActiveCategory}
+      onSelect={selectCategory}
     />
   ), [activeCategory, palette]);
   const closeSource = useCallback(() => setSelectedSourceUrl(null), []);
@@ -290,7 +311,8 @@ export default function HomeScreen() {
       ? {
           ...item,
           title: translatedArticleMap[item.id].title || item.title,
-          summary: translatedArticleMap[item.id].summary || item.summary,
+          // Without a summary of its own, the text is the headline again: keep the summary empty.
+          summary: item.summary?.trim() ? translatedArticleMap[item.id].summary || item.summary : item.summary,
           content: translatedArticleMap[item.id].summary || item.content,
         }
       : item;
@@ -332,7 +354,7 @@ export default function HomeScreen() {
           onPress={openSettings}
           style={[styles.iconButton, { backgroundColor: palette.soft }]}
         >
-          <Text style={[styles.iconText, { color: palette.title }]}>☰</Text>
+          <Ionicons name="settings-outline" size={21} color={palette.title} />
         </Pressable>
 
         <View style={styles.titleWrap}>
@@ -351,7 +373,7 @@ export default function HomeScreen() {
           {showRefreshSpinner ? (
             <ActivityIndicator size="small" color={palette.accent} />
           ) : (
-            <Text style={[styles.iconText, { color: palette.title }]}>↻</Text>
+            <Ionicons name="refresh" size={22} color={palette.title} />
           )}
         </Pressable>
       </View>
@@ -371,6 +393,7 @@ export default function HomeScreen() {
           />
         }
         renderItem={renderArticle}
+        onViewableItemsChanged={handleViewableChange}
         removeClippedSubviews={false}
         ListEmptyComponent={
           <FeedPlaceholder status={placeholderStatus} palette={palette} onRetry={retryFeed} />
@@ -408,12 +431,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 24,
+    ...fonts.bold,
+    lineHeight: 29,
   },
   status: {
+    ...fonts.regular,
     fontSize: 13,
-    marginTop: 1,
+    lineHeight: 18,
   },
   iconButton: {
     width: 44,
@@ -421,10 +446,6 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconText: {
-    fontSize: 20,
-    fontWeight: '700',
   },
   feed: {
     flex: 1,

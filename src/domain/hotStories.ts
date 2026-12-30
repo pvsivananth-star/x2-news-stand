@@ -12,11 +12,14 @@ const MIN_WORD_LENGTH = 4;
 const MAX_WORD_STORIES = 25;
 const MAX_PER_PUBLISHER = 3;
 
-/** One name per publisher, so several feeds of the same publisher count once. */
-export function publisherOf(sourceName: string | undefined): string {
+/** The publisher without its feed section: "The Hindu - Home" becomes "The Hindu". */
+export function publisherName(sourceName: string | undefined): string {
   const name = (sourceName ?? '').split(' - ')[0]?.trim() ?? '';
-  return (name.match(/^(?:NDTV|News18)(?= (?:India|World|Politics|Viral|Sports)$)/)?.[0] ?? name).toLowerCase();
+  return name.match(/^(?:NDTV|News18)(?= (?:India|World|Politics|Viral|Sports)$)/)?.[0] ?? name;
 }
+
+/** One key per publisher, so several feeds of the same publisher count once. */
+export const publisherOf = (sourceName: string | undefined): string => publisherName(sourceName).toLowerCase();
 
 const topicWords = (article: Article): string[] =>
   [...titleTokens(article.title)].filter((word) => word.length >= MIN_WORD_LENGTH);

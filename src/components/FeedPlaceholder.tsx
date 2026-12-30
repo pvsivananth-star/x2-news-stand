@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Palette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
 
 export type FeedPlaceholderStatus = 'loading' | 'failed' | 'empty';
 
@@ -68,7 +69,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 16,
-    fontWeight: '600',
+    ...fonts.semiBold,
   },
   skeletonCard: {
     paddingVertical: 14,
@@ -94,10 +95,11 @@ const styles = StyleSheet.create({
   },
   messageTitle: {
     fontSize: 20,
-    fontWeight: '700',
+    ...fonts.semiBold,
     marginBottom: 8,
   },
   messageBody: {
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -110,6 +112,6 @@ const styles = StyleSheet.create({
   },
   retryText: {
     fontSize: 15,
-    fontWeight: '700',
+    ...fonts.semiBold,
   },
 });

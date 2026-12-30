@@ -1,6 +1,7 @@
 import { memo, useCallback } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import type { Palette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
 import type { CategoryId } from '@/src/domain/types';
 
 interface CategoryPillProps {
@@ -38,6 +39,6 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 14,
-    fontWeight: '600',
+    ...fonts.semiBold,
   },
 });
