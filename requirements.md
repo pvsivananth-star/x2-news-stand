@@ -41,8 +41,9 @@ Status: Draft v2. Items marked **OPEN** need an owner decision. Items marked **U
 
 ### 3.2 Expanded card (inline)
 - Tapping a card expands it in place. The app never scrolls the feed itself.
-- The expanded card shows the headline exactly as published, then the summary, then the list of sources.
-- Each source appears as its publisher name (for example "BBC", "The Hindu", "Oneindia") linked to that article's URL. If an article has several sources, each one is listed and linked.
+- The expanded card shows the headline exactly as published, then the summary.
+- The link icon at the top right opens the article. If a story has several sources, it shows the list of sources under the icon instead.
+- In that list, each source appears as its publisher name (for example "BBC", "The Hindu", "Oneindia") linked to that article's URL. If an article has several sources, each one is listed and linked.
 - Tapping a source link opens its article URL in the in-app browser (see 3.3).
 - An expanded card stays open; there is no collapse action.
 - Headline and summary text can be selected and copied in an expanded card.
@@ -256,7 +257,7 @@ The v1 feed list is in `feeds.json` (last checked 22 Oct 2026). Sections 5.2 and
 | A4 | Turning a category off removes its articles; turning it on restores them | Toggle test |
 | A5 | "Turn all on" re-enables every category | Toggle test |
 | A6 | Card shows headline as published, source credit with link, time, and share icon | Visual check |
-| A7 | Tapping a card expands it inline; source links appear at the end | Tap test |
+| A7 | Tapping a card expands it inline; source links open from the link icon at the top right | Tap test |
 | A8 | Source link opens the publisher page in the in-app browser | Tap test |
 | A9 | Headlines remain as published; expanded summaries use only source-page text and are not translated | Compare 10 cards with the feed |
 | A10 | Duplicate stories merge with "+N sources" | Unit test with fixture feeds |

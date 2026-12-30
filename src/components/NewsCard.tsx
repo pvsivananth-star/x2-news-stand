@@ -1,4 +1,4 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { IconButton } from '@/src/components/IconButton';
 import type { Palette } from '@/src/components/palette';
@@ -56,9 +56,16 @@ const NewsCardComponent = ({
 
   const handleExpand = useCallback(() => onExpand(article), [article, onExpand]);
   const handleRetry = useCallback(() => onRetryDetails(article), [article, onRetryDetails]);
-  const handleOpenPrimary = useCallback(() => {
-    if (primaryUrl) onOpenSource(primaryUrl);
-  }, [onOpenSource, primaryUrl]);
+  const [linksVisible, setLinksVisible] = useState(false);
+  const hasSeveralLinks = article.sourceLinks.length > 1;
+  const handleLinkPress = useCallback(() => {
+    if (hasSeveralLinks) setLinksVisible((visible) => !visible);
+    else if (primaryUrl) onOpenSource(primaryUrl);
+  }, [hasSeveralLinks, onOpenSource, primaryUrl]);
+  const handleSelectSource = useCallback((url: string) => {
+    setLinksVisible(false);
+    onOpenSource(url);
+  }, [onOpenSource]);
   const handleShare = useCallback(() => {
     void Share.share({ message: [article.title, primaryUrl].filter(Boolean).join('\n'), url: primaryUrl });
   }, [article.title, primaryUrl]);
@@ -77,10 +84,10 @@ const NewsCardComponent = ({
         <View style={styles.actions}>
           <IconButton
             name="link-outline"
-            label={`Open original story from ${primaryName}`}
-            role="link"
+            label={hasSeveralLinks ? 'Choose a publisher to open' : `Open original story from ${primaryName}`}
+            role={hasSeveralLinks ? 'button' : 'link'}
             color={palette.link}
-            onPress={handleOpenPrimary}
+            onPress={handleLinkPress}
           />
           <IconButton
             name="share-social-outline"
@@ -92,11 +99,15 @@ const NewsCardComponent = ({
         </View>
       </View>
 
+      {hasSeveralLinks && linksVisible ? (
+        <SourceLinkList links={article.sourceLinks} palette={palette} onOpenSource={handleSelectSource} />
+      ) : null}
+
       {!expanded ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={article.title}
-          accessibilityHint="Shows the summary and source links"
+          accessibilityHint="Shows the summary"
           accessibilityState={COLLAPSED_STATE}
           onPress={handleExpand}
         >
@@ -125,7 +136,7 @@ const NewsCardComponent = ({
             </View>
           ) : details?.status === 'error' && !description ? (
             <View>
-              <Text style={bodyStyle}>This publisher does not provide a summary. Open the full story below.</Text>
+              <Text style={bodyStyle}>This publisher does not provide a summary. Use the link icon to read the full story.</Text>
               <Pressable accessibilityRole="button" onPress={handleRetry} style={styles.retryButton}>
                 <Text style={[styles.retry, { color: palette.link }]}>Try again</Text>
               </Pressable>
@@ -138,8 +149,6 @@ const NewsCardComponent = ({
               <SelectableText value={summary} style={bodyStyle} />
             </>
           )}
-
-          <SourceLinkList links={article.sourceLinks} palette={palette} onOpenSource={onOpenSource} />
         </View>
       )}
     </View>
