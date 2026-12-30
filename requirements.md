@@ -30,20 +30,22 @@ Status: Draft v2. Items marked **OPEN** need an owner decision. Items marked **U
 ## 3. Navigation and Screens
 
 ### 3.1 Home
-- No tabs. One continuous vertical feed with snap scrolling (`FlatList` with `snapToInterval`).
+- No tabs. One continuous, freely scrolling vertical feed. No snapping or automatic scrolling.
 - Articles from all enabled categories, ranked together (see 4.3).
 - Each card shows:
   - Headline (bold), exactly as the publisher wrote it.
-  - Source credit: publisher name, linked to its article URL.
+  - Source credit: publisher name, with a link icon that opens its article URL.
   - Relative time.
-  - "→" control at the end to expand.
+  - Link and share icons at the top right. Tapping the headline or description expands the story.
+- Stories flow as one page, separated by a thin line, with no visible card boxes.
 
 ### 3.2 Expanded card (inline)
-- Tapping "→" expands the card in place. The rest of the feed does not move away.
-- The expanded card shows the headline exactly as published, then the list of sources.
+- Tapping a card expands it in place. The app never scrolls the feed itself.
+- The expanded card shows the headline exactly as published, then the summary, then the list of sources.
 - Each source appears as its publisher name (for example "BBC", "The Hindu", "Oneindia") linked to that article's URL. If an article has several sources, each one is listed and linked.
 - Tapping a source link opens its article URL in the in-app browser (see 3.3).
-- Tapping "→" again collapses the card.
+- An expanded card stays open; there is no collapse action.
+- Headline and summary text can be selected and copied in an expanded card.
 
 ### 3.3 In-app browser
 - Opens publisher article pages inside the app, not in the external browser.
@@ -103,7 +105,7 @@ All 14 are on by default.
 
 ### 4.3 Duplicate merging and ranking
 - **Exact duplicates:** items with the same canonical URL merge into one article.
-- **Near duplicates:** titles are normalised (lowercase, punctuation removed, common stop words removed), then compared by Jaccard similarity on their word sets. Titles at or above 0.6 merge into one article (see O3).
+- **Near duplicates:** titles are normalised (lowercase, punctuation removed, common stop words removed), then compared by Jaccard similarity on their word sets. Titles at or above 0.45 merge into one article (see O3).
 - A merged article keeps the primary title and lists every source in `sourceLinks`. The card shows "+N sources" where N is the number of other sources.
 - **Score:** `sourceCount × 0.5^(ageInHours / 6)`.
 - `sourceCount` is the number of sources reporting the story (1 if not merged).
@@ -115,7 +117,7 @@ All 14 are on by default.
 - Cards show the publisher-provided feed description under the headline when available; descriptions are not rewritten.
 - When a card is expanded, the app may fetch the linked public article page to create a concise extractive summary from its text and select its article image. The summary must not add facts or translate the source.
 - The article body is processed in memory only; only the generated summary and image URL are kept in the active UI state.
-- If the source page cannot be fetched or has insufficient article text, show an explicit unavailable/retry state rather than inventing content.
+- If the source page cannot be fetched or has insufficient article text, show the publisher's feed description, labelled as feed text. If there is none, show an explicit unavailable/retry state. Never invent content.
 
 ### 4.5 Viral and trending
 - Sources: publisher feeds that cover viral and trending stories (for example News18 viral), and keyless Google News search feeds for trending topics.
@@ -215,14 +217,14 @@ The v1 feed list is in `feeds.json` (last checked 22 Oct 2026). Sections 5.2 and
 - Touch targets at least 44pt.
 - Text contrast at least 4.5:1 in light and dark themes.
 - Status (live, offline, loading) is conveyed by text as well as colour.
-- Expand and collapse announce their state to screen readers.
+- Expanding announces its state to screen readers.
 
 ## 7. Performance
 - Cold start: cached top items visible as soon as the first screen renders.
 - Scrolling at 60 FPS on a mid-range Android device.
 - Fetching, parsing, normalising, dedupe, and ranking run off the UI thread using `react-native-worklets-core`.
 - No inline arrow functions or inline style objects in render paths. Card components are memoised.
-- `FlatList` with `getItemLayout` where card height is fixed. Expanded cards are measured, not fixed.
+- `FlatList` measures cards; heights are not fixed.
 
 ## 8. Caching, Sync, and Offline
 - Cache the latest result set in MMKV with a timestamp.
@@ -253,8 +255,8 @@ The v1 feed list is in `feeds.json` (last checked 22 Oct 2026). Sections 5.2 and
 | A3 | All 14 category switches are on by default | Fresh install |
 | A4 | Turning a category off removes its articles; turning it on restores them | Toggle test |
 | A5 | "Turn all on" re-enables every category | Toggle test |
-| A6 | Card shows headline as published, source credit with link, time, and "→" | Visual check |
-| A7 | "→" expands inline; source links appear at the end | Tap test |
+| A6 | Card shows headline as published, source credit with link, time, and share icon | Visual check |
+| A7 | Tapping a card expands it inline; source links appear at the end | Tap test |
 | A8 | Source link opens the publisher page in the in-app browser | Tap test |
 | A9 | Headlines remain as published; expanded summaries use only source-page text and are not translated | Compare 10 cards with the feed |
 | A10 | Duplicate stories merge with "+N sources" | Unit test with fixture feeds |
@@ -280,7 +282,7 @@ The v1 feed list is in `feeds.json` (last checked 22 Oct 2026). Sections 5.2 and
 |---|----------|------------------------|
 | O1 | Resolved 22 Oct 2026: cards use titles only, so teasers are not shown | Done |
 | O2 | Reuters: Google News site-restricted search feed | Include via Google News, labelled with the publisher |
-| O3 | Dedupe threshold for near-duplicate titles (4.3) | 0.6, tuned on real data |
+| O3 | Dedupe threshold for near-duplicate titles (4.3) | 0.45 (owner decision, 30 Dec 2026) |
 | O4 | Resolved 22 Oct 2026: refresh interval is 10 minutes | Done |
 | O5 | Bloomberg terms for headlines | Hold Bloomberg until terms are confirmed |
 | O6 | Dinamani, Hindu Tamil Thisai, Dinamalar, and Daily Thanthi feed URLs | Stay unverified until a working feed is found |

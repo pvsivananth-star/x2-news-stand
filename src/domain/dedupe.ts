@@ -1,7 +1,7 @@
 import type { Article, RawItem, SourceLink } from './types';
 import { canonicalUrl, jaccard, titleTokens } from './normalize';
 
-export const DEFAULT_TITLE_THRESHOLD = 0.6;
+export const DEFAULT_TITLE_THRESHOLD = 0.45;
 
 interface Group {
   primary: RawItem;
@@ -13,8 +13,8 @@ interface Group {
 
 function addToGroup(g: Group, item: RawItem): void {
   const url = canonicalUrl(item.url);
-  if (!g.sourceLinks.some((s) => s.url === url)) {
-    g.sourceLinks.push({ name: item.sourceName, url });
+  if (!g.urls.has(url)) {
+    g.sourceLinks.push({ name: item.sourceName, title: item.title, url: item.url });
   }
   for (const c of item.categories) g.categories.add(c);
   g.urls.add(url);
@@ -45,12 +45,14 @@ export function mergeDuplicates(items: readonly RawItem[], threshold: number = D
   return groups.map((g) => ({
     id: canonicalUrl(g.primary.url),
     title: g.primary.title,
-    url: canonicalUrl(g.primary.url),
+    url: g.primary.url,
     sourceLinks: g.sourceLinks,
     publishedAt: g.primary.publishedAt,
     categories: [...g.categories],
     summary: g.primary.summary ?? '',
     sourceName: g.primary.sourceName,
     category: g.primary.categories[0] ?? 'top-stories',
+    imageUrl: g.primary.imageUrl,
+    content: g.primary.content,
   }));
 }

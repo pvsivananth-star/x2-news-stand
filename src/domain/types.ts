@@ -36,6 +36,8 @@ export const ALL_CATEGORIES: readonly CategoryId[] = [
 export interface SourceLink {
   name?: string;
   sourceName?: string;
+  /** Headline as published by this source. */
+  title?: string;
   url: string;
 }
 
@@ -46,6 +48,8 @@ export interface RawItem {
   publishedAt: number;
   categories: CategoryId[];
   summary?: string;
+  imageUrl?: string;
+  content?: string;
 }
 
 export interface Article {

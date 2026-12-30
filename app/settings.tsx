@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { getPalette } from '@/src/components/palette';
 import { CATEGORY_OPTIONS } from '@/src/data/feedData';
 import type { CategoryId } from '@/src/domain/types';
 import {
@@ -50,27 +51,7 @@ export default function SettingsScreen() {
     });
   }, []);
 
-  const palette = themeMode === 'dark'
-    ? {
-        background: '#020817',
-        surface: '#0f172a',
-        soft: '#111827',
-        title: '#f8fafc',
-        body: '#cbd5e1',
-        muted: '#94a3b8',
-        accent: '#f59e0b',
-        onAccent: '#111827',
-      }
-    : {
-        background: '#f8fafc',
-        surface: '#ffffff',
-        soft: '#e2e8f0',
-        title: '#0f172a',
-        body: '#334155',
-        muted: '#64748b',
-        accent: '#f59e0b',
-        onAccent: '#111827',
-      };
+  const palette = getPalette(themeMode);
 
   const categoriesCount = useMemo(
     () => Object.values(enabledCategories).filter(Boolean).length,

@@ -1,7 +1,9 @@
-import type { Article, CategoryId } from '@/src/domain/types';
+import type { Article, CategoryId, RawItem } from '@/src/domain/types';
+import { mergeDuplicates } from '@/src/domain/dedupe';
 import feedFile from '../../feeds.json';
 import { activeFeeds, parseFeedConfig } from '@/src/config/feeds';
 import { extractRssDescription } from '@/src/services/rssDescription';
+import { extractRssLink } from '@/src/services/rssLink';
 
 export interface CategoryOption {
   id: CategoryId;
@@ -213,16 +215,15 @@ const isArticleReachable = async (articleUrl: string): Promise<boolean> => {
   }
 };
 
-const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId[]): Article[] => {
+const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId[]): RawItem[] => {
   const matches = Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi));
 
-  const articles: Article[] = [];
+  const articles: RawItem[] = [];
   for (const [index, match] of matches.entries()) {
     const itemXml = match[1] ?? '';
     const title = firstMatch(itemXml, /<(?:title)\b[^>]*>([\s\S]*?)<\/(?:title)>/i);
-    const link = firstMatch(itemXml, /<(?:link|guid)\b[^>]*>([\s\S]*?)<\/(?:link|guid)>/i);
     const publishedRaw = firstMatch(itemXml, /<(?:pubDate|published|updated|dc:date)\b[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated|dc:date)>/i);
-    const articleUrl = decodeXmlText(link).replace(/\s+/g, '');
+    const articleUrl = extractRssLink(itemXml);
 
     if (!title || !articleUrl) continue;
 
@@ -233,16 +234,12 @@ const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId
     const summaryText = extractRssDescription(itemXml);
     const category = toArticleCategory(`${title} ${storyText}`.trim(), storyText, feedCategories, index);
     articles.push({
-      id: `${feedName}-${articleUrl}`,
       title,
       url: articleUrl,
       summary: summaryText,
       sourceName: feedName,
-      sourceLinks: [{ name: feedName, url: articleUrl }],
       publishedAt: parsePublishedAt(publishedRaw, index),
-      category,
       categories: [category],
-      bookmarked: false,
       imageUrl,
       content: paragraphs.join('\n\n'),
     });
@@ -270,6 +267,25 @@ const pruneUnreachableArticles = async (articles: Article[]): Promise<Article[]>
   return kept;
 };
 
+const FEED_TIMEOUT_MS = 10_000;
+const MAX_STORIES = 80;
+/** Limits the pairwise title comparison, which runs on the JS thread. */
+const MAX_ITEMS_TO_MERGE = 240;
+
+const fetchFeedXml = async (url: string): Promise<string> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9,*/*;q=0.8' },
+      signal: controller.signal,
+    });
+    return response.ok ? await response.text() : '';
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 export let FEED_ARTICLES: Article[] = [];
 
 export const refreshFeedArticles = async (): Promise<Article[]> => {
@@ -280,9 +296,7 @@ export const refreshFeedArticles = async (): Promise<Article[]> => {
     const articleLists = await Promise.all(
       feeds.map(async (feed) => {
         try {
-          const response = await fetch(feed.url, { headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9,*/*;q=0.8' } });
-          if (!response.ok) return [];
-          const xml = await response.text();
+          const xml = await fetchFeedXml(feed.url);
           return parseRssItems(xml, feed.name, feed.categories as CategoryId[]);
         } catch {
           return [];
@@ -290,18 +304,11 @@ export const refreshFeedArticles = async (): Promise<Article[]> => {
       }),
     );
 
-    const merged = new Map<string, Article>();
-    for (const list of articleLists) {
-      for (const article of list) {
-        const key = article.url ?? article.id;
-        if (!key) continue;
-        if (!merged.has(key)) {
-          merged.set(key, article);
-        }
-      }
-    }
-
-    const sorted = Array.from(merged.values()).sort((a, b) => b.publishedAt - a.publishedAt).slice(0, 80);
+    const newestFirst = articleLists
+      .flat()
+      .sort((a, b) => b.publishedAt - a.publishedAt)
+      .slice(0, MAX_ITEMS_TO_MERGE);
+    const sorted = mergeDuplicates(newestFirst).slice(0, MAX_STORIES);
     FEED_ARTICLES = sorted;
     void pruneUnreachableArticles(sorted).then((validated) => {
       if (validated.length !== sorted.length || validated.some((article, index) => article.id !== sorted[index]?.id)) {
