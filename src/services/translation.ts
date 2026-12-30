@@ -1,8 +1,17 @@
+import { splitSentences } from '@/src/domain/summarize';
+import { translateWithBrowser } from '@/src/services/browserTranslator';
 import TranslateText, { TranslateLanguage } from '@react-native-ml-kit/translate-text';
 
 const GOOGLE_TRANSLATE_URL = 'https://translate.googleapis.com/translate_a/single';
 const MY_MEMORY_TRANSLATE_URL = 'https://api.mymemory.translated.net/get';
-const MAX_TRANSLATION_QUERY_LENGTH = 500;
+const MAX_TRANSLATION_QUERY_LENGTH = 600;
+
+/** A service that reports its limit is left alone for this long. */
+const LIMIT_PAUSE_MS = 10 * 60 * 1000;
+const pausedUntil = { google: 0, myMemory: 0 };
+const isLimitStatus = (status: number): boolean => status === 429 || status === 403;
+
+export { onBrowserTranslatorReady } from '@/src/services/browserTranslator';
 
 export const isTranslationEnabled = (languageCode: string | undefined): boolean =>
   typeof languageCode === 'string' && languageCode.trim().length > 0;
@@ -14,6 +23,29 @@ const normalizeForTranslation = (text: string): string => {
   }
 
   return compactText.slice(0, MAX_TRANSLATION_QUERY_LENGTH);
+};
+
+/** Translates long text in pieces of whole sentences, because providers accept short queries only. */
+export const translateLongText = async (
+  text: string,
+  translate: (piece: string) => Promise<string>,
+): Promise<string> => {
+  const paragraphs: string[] = [];
+  for (const paragraph of text.split('\n\n')) {
+    const pieces: string[] = [];
+    for (const sentence of splitSentences(paragraph)) {
+      const last = pieces[pieces.length - 1];
+      if (last !== undefined && last.length + sentence.length < MAX_TRANSLATION_QUERY_LENGTH) {
+        pieces[pieces.length - 1] = `${last} ${sentence}`;
+      } else {
+        pieces.push(sentence);
+      }
+    }
+    const translated: string[] = [];
+    for (const piece of pieces) translated.push(await translate(piece));
+    paragraphs.push(translated.join(' '));
+  }
+  return paragraphs.join('\n\n');
 };
 
 const normalizeLanguageCode = (targetLanguage: string): string => {
@@ -142,7 +174,7 @@ const isProviderWarningText = (value: string | null | undefined): boolean => {
     return true;
   }
 
-  return /query length limit exceeded|max allowed query|you used all available free translations|mymemory warning/i.test(value);
+  return /invalid source language|invalid target language|langpair=|query length limit exceeded|max allowed query|you used all available free translations|mymemory warning/i.test(value);
 };
 
 const warnTranslationFallback = (reason: string, targetLanguage: string, textLength: number): void => {
@@ -195,10 +227,16 @@ const translateWithNative = async (text: string, targetLanguage: string): Promis
   }
 };
 
+/** MyMemory does not detect the source language, so it is taken from the script of the text. */
+const detectSourceCode = (text: string): string => {
+  const source = detectSourceLanguage(text);
+  return Object.keys(NATIVE_LANGUAGE_MAP).find((code) => NATIVE_LANGUAGE_MAP[code] === source) ?? 'en';
+};
+
 const buildMyMemoryUrl = (text: string, targetLanguage: string): string => {
   const params = new URLSearchParams({
     q: text,
-    langpair: `auto|${normalizeLanguageCode(targetLanguage)}`,
+    langpair: `${detectSourceCode(text)}|${normalizeLanguageCode(targetLanguage)}`,
   });
 
   return `${MY_MEMORY_TRANSLATE_URL}?${params.toString()}`;
@@ -237,12 +275,17 @@ const parseGoogleTranslatedText = (payload: unknown): string | null => {
 };
 
 const translateWithGoogle = async (text: string, targetLanguage: string): Promise<string | null> => {
+  if (Date.now() < pausedUntil.google) {
+    return null;
+  }
+
   try {
     const response = await fetch(buildGoogleTranslationUrl(text, targetLanguage), {
       headers: { Accept: 'application/json', 'User-Agent': 'X2NewsStand/1.0' },
     });
 
     if (!response.ok) {
+      if (isLimitStatus(response.status)) pausedUntil.google = Date.now() + LIMIT_PAUSE_MS;
       return null;
     }
 
@@ -255,16 +298,34 @@ const translateWithGoogle = async (text: string, targetLanguage: string): Promis
 };
 
 const translateWithMyMemory = async (text: string, targetLanguage: string): Promise<string | null> => {
+  if (Date.now() < pausedUntil.myMemory) {
+    return null;
+  }
+
   try {
     const response = await fetch(buildMyMemoryUrl(text, targetLanguage), {
       headers: { Accept: 'application/json', 'User-Agent': 'X2NewsStand/1.0' },
     });
 
     if (!response.ok) {
+      if (isLimitStatus(response.status)) pausedUntil.myMemory = Date.now() + LIMIT_PAUSE_MS;
       return null;
     }
 
-    const payload = (await response.json()) as { responseData?: { translatedText?: string } };
+    const payload = (await response.json()) as {
+      responseStatus?: number | string;
+      responseData?: { translatedText?: string };
+    };
+    // Errors arrive as HTTP 200 with the message in place of the translation.
+    const message = payload.responseData?.translatedText ?? '';
+    if (Number(payload.responseStatus) === 429 || /you used all available free translations/i.test(message)) {
+      pausedUntil.myMemory = Date.now() + LIMIT_PAUSE_MS;
+      return null;
+    }
+    if (Number(payload.responseStatus) !== 200) {
+      return null;
+    }
+
     const translatedText = payload.responseData?.translatedText?.trim();
     return translatedText && !isProviderWarningText(translatedText) ? translatedText : null;
   } catch {
@@ -272,7 +333,8 @@ const translateWithMyMemory = async (text: string, targetLanguage: string): Prom
   }
 };
 
-export const translateText = async (text: string, targetLanguage: string): Promise<string> => {
+/** The translation, the text itself when none is needed, or null when no translator could do it. */
+export const translateText = async (text: string, targetLanguage: string): Promise<string | null> => {
   const cleanText = normalizeForTranslation(text ?? '');
   if (!cleanText || !isTranslationEnabled(targetLanguage)) {
     return text;
@@ -299,11 +361,16 @@ export const translateText = async (text: string, targetLanguage: string): Promi
     return googleResult;
   }
 
+  const browserResult = await translateWithBrowser(cleanText, detectSourceCode(cleanText), normalizedTarget);
+  if (browserResult) {
+    return browserResult;
+  }
+
   const myMemoryResult = await translateWithMyMemory(cleanText, normalizedTarget);
   if (myMemoryResult) {
     return myMemoryResult;
   }
 
-  warnTranslationFallback('No translation result returned by providers; using original text', normalizedTarget, cleanText.length);
-  return text;
+  warnTranslationFallback('No translation result returned by providers', normalizedTarget, cleanText.length);
+  return null;
 };

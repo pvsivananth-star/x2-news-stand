@@ -1,8 +1,9 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
-  Modal,
   Pressable,
   RefreshControl,
   SafeAreaView,
@@ -10,18 +11,29 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewToken,
 } from 'react-native';
-import WebView from 'react-native-webview';
+import { ArticleBrowser } from '@/src/components/ArticleBrowser';
 import { CategoryPill } from '@/src/components/CategoryPill';
+import { FeedPlaceholder } from '@/src/components/FeedPlaceholder';
 import { NewsCard } from '@/src/components/NewsCard';
+import { getPalette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
 import { CATEGORY_OPTIONS, FEED_ARTICLES, refreshFeedArticles, type CategoryOption } from '@/src/data/feedData';
+import { hotFirst } from '@/src/domain/hotStories';
 import type { Article, CategoryId } from '@/src/domain/types';
 import { useArticleDetails } from '@/src/hooks/useArticleDetails';
+import { useAppSettings } from '@/src/hooks/useAppSettings';
 import { useAppTheme } from '@/src/hooks/useAppTheme';
-import { appSettings, DEFAULT_CATEGORY_STATE, hydrateSettings } from '@/src/state/appSettings';
-import { translateText } from '@/src/services/translation';
+import { hydrateSettings } from '@/src/state/appSettings';
+import { onBrowserTranslatorReady, translateLongText, translateText } from '@/src/services/translation';
 
 const DEFAULT_CATEGORY: CategoryId = 'top-stories';
+/** Stories translated at once, so a long feed does not flood the translator. */
+const TRANSLATION_WORKERS = 4;
+/** Only stories near the reader are translated: the free services limit how much can be sent. */
+const TRANSLATE_AHEAD = 20;
+const getItemId = (item: { id: string }): string => item.id;
 
 export default function HomeScreen() {
   const [activeCategory, setActiveCategory] = useState<CategoryId>(DEFAULT_CATEGORY);
@@ -29,65 +41,38 @@ export default function HomeScreen() {
   const [items, setItems] = useState<Article[]>(FEED_ARTICLES);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number>(Date.now());
   const [selectedSourceUrl, setSelectedSourceUrl] = useState<string | null>(null);
-  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [settingsReady, setSettingsReady] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const categoryListRef = useRef<FlatList<CategoryOption> | null>(null);
-  const feedListRef = useRef<FlatList<Article> | null>(null);
+  const [initialLoading, setInitialLoading] = useState(FEED_ARTICLES.length === 0);
   const refreshTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { detailsByArticleId, loadArticleDetails } = useArticleDetails();
   const { themeMode } = useAppTheme();
   const router = useRouter();
 
-  const enabledCategories = appSettings.enabledCategories ?? DEFAULT_CATEGORY_STATE;
+  const { enabledCategories, refreshIntervalMinutes, translationLanguage } = useAppSettings();
   const visibleCategories = useMemo(
     () => CATEGORY_OPTIONS.filter((option) => enabledCategories[option.id] !== false),
     [enabledCategories],
   );
-  const translationLanguage = appSettings.translationLanguage ?? '';
   const [translatedArticleMap, setTranslatedArticleMap] = useState<Record<string, { title: string; summary: string }>>({});
+  const [translationRetry, setTranslationRetry] = useState(0);
+  const [translationFailed, setTranslationFailed] = useState(false);
+  const [translateLimit, setTranslateLimit] = useState(TRANSLATE_AHEAD);
   const [translatedDetailMap, setTranslatedDetailMap] = useState<Record<string, string>>({});
   const translationCacheRef = useRef<Map<string, string>>(new Map());
-  const articleTranslationQueueRef = useRef<Set<string>>(new Set());
   const detailTranslationQueueRef = useRef<Set<string>>(new Set());
-  const translationExecutionRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     translationCacheRef.current.clear();
-    articleTranslationQueueRef.current.clear();
     detailTranslationQueueRef.current.clear();
+    setTranslationFailed(false);
     setTranslatedArticleMap({});
     setTranslatedDetailMap({});
   }, [translationLanguage]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void hydrateSettings();
-    }, []),
-  );
-  const palette = themeMode === 'dark'
-    ? {
-        background: '#020817',
-        surface: '#0f172a',
-        soft: '#111827',
-        title: '#f8fafc',
-        body: '#cbd5e1',
-        muted: '#94a3b8',
-        accent: '#f59e0b',
-        card: '#0f172a',
-        border: '#1f2937',
-      }
-    : {
-        background: '#f8fafc',
-        surface: '#ffffff',
-        soft: '#e2e8f0',
-        title: '#0f172a',
-        body: '#334155',
-        muted: '#64748b',
-        accent: '#f59e0b',
-        card: '#ffffff',
-        border: '#dfe7f5',
-      };
+  useEffect(() => onBrowserTranslatorReady(() => setTranslationRetry((count) => count + 1)), []);
+
+  const palette = getPalette(themeMode);
 
   const refreshFeed = useCallback(async (options?: { force?: boolean; silent?: boolean }) => {
     if (isRefreshing) {
@@ -100,9 +85,12 @@ export default function HomeScreen() {
 
     try {
       const refreshed = await refreshFeedArticles();
-      setItems(refreshed.length > 0 ? refreshed : FEED_ARTICLES);
-      setLastRefreshedAt(Date.now());
+      if (refreshed.length > 0) {
+        setItems(refreshed);
+        setLastRefreshedAt(Date.now());
+      }
     } finally {
+      setInitialLoading(false);
       if (options?.force || !options?.silent) {
         setIsRefreshing(false);
       }
@@ -116,8 +104,8 @@ export default function HomeScreen() {
 
     refreshTimerRef.current = setInterval(() => {
       void refreshFeed({ silent: true });
-    }, Math.max(1, appSettings.refreshIntervalMinutes) * 60 * 1000);
-  }, [appSettings.refreshIntervalMinutes, refreshFeed]);
+    }, Math.max(1, refreshIntervalMinutes) * 60 * 1000);
+  }, [refreshIntervalMinutes, refreshFeed]);
 
   const translateTextSnapshot = useCallback(async (value: string): Promise<string> => {
     const cleanText = value?.trim() ?? '';
@@ -133,6 +121,10 @@ export default function HomeScreen() {
 
     try {
       const translated = await translateText(cleanText, translationLanguage);
+      setTranslationFailed(translated === null);
+      if (translated === null) {
+        return value;
+      }
       if (translated !== cleanText) {
         translationCacheRef.current.set(cacheKey, translated);
       }
@@ -169,40 +161,6 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!translationLanguage) {
-      translationExecutionRef.current.clear();
-      return;
-    }
-
-    const pendingArticleIds = new Set(items.map((article) => article.id));
-    const articleTasks = items.map(async (article) => {
-      if (articleTranslationQueueRef.current.has(article.id)) {
-        return;
-      }
-
-      articleTranslationQueueRef.current.add(article.id);
-      translationExecutionRef.current.add(article.id);
-
-      try {
-        const translated = await translateArticle(article);
-        setTranslatedArticleMap((current) => ({
-          ...current,
-          [article.id]: {
-            title: translated.title ?? article.title,
-            summary: translated.summary ?? translated.content ?? article.summary ?? '',
-          },
-        }));
-      } finally {
-        articleTranslationQueueRef.current.delete(article.id);
-        translationExecutionRef.current.delete(article.id);
-        pendingArticleIds.delete(article.id);
-      }
-    });
-
-    void Promise.allSettled(articleTasks);
-  }, [items, translationLanguage, translateArticle]);
-
-  useEffect(() => {
-    if (!translationLanguage) {
       return;
     }
 
@@ -213,7 +171,7 @@ export default function HomeScreen() {
 
       detailTranslationQueueRef.current.add(articleId);
       try {
-        const translated = await translateTextSnapshot(detailState.details.summary);
+        const translated = await translateLongText(detailState.details.summary, translateTextSnapshot);
         setTranslatedDetailMap((current) => ({
           ...current,
           [articleId]: translated,
@@ -224,7 +182,7 @@ export default function HomeScreen() {
     });
 
     void Promise.allSettled(detailTasks);
-  }, [detailsByArticleId, translationLanguage, translateTextSnapshot]);
+  }, [detailsByArticleId, translationLanguage, translateTextSnapshot, translationRetry]);
 
   useEffect(() => {
     void hydrateSettings().then(() => {
@@ -256,8 +214,8 @@ export default function HomeScreen() {
 
   const filteredItems = useMemo(
     () => items.filter((item) => {
-      const resolvedCategory = item.category ?? 'top-stories';
-      const categoryAllowed = enabledCategories[resolvedCategory] ?? true;
+      const categories = item.categories ?? [item.category ?? 'top-stories'];
+      const categoryAllowed = categories.some((category) => enabledCategories[category] ?? true);
 
       if (!categoryAllowed) {
         return false;
@@ -265,79 +223,96 @@ export default function HomeScreen() {
 
       return activeCategory === 'top-stories'
         ? true
-        : item.category === activeCategory;
+        : categories.includes(activeCategory);
     }),
     [items, activeCategory, enabledCategories],
   );
 
-  const toggleExpanded = useCallback((id: string) => {
-    const index = filteredItems.findIndex((item) => item.id === id);
-    setExpandedIds((current) => ({
-      ...current,
-      [id]: !current[id],
-    }));
+  const { stories, hotCount } = useMemo(() => hotFirst(filteredItems), [filteredItems]);
 
-    if (index >= 0) {
-      requestAnimationFrame(() => {
-        feedListRef.current?.scrollToIndex({
-          index,
-          animated: true,
-          viewPosition: 0,
+  useEffect(() => {
+    if (!translationLanguage) {
+      return;
+    }
+
+    let cancelled = false;
+    const queue = stories.slice(0, translateLimit).values();
+    const translateNext = async (): Promise<void> => {
+      for (const article of queue) {
+        if (cancelled) return;
+        const translated = await translateArticle(article);
+        if (cancelled) return;
+        const next = { title: translated.title, summary: translated.summary ?? '' };
+        setTranslatedArticleMap((current) => {
+          const known = current[article.id];
+          return known?.title === next.title && known.summary === next.summary
+            ? current
+            : { ...current, [article.id]: next };
         });
-      });
-    }
+      }
+    };
+    for (let worker = 0; worker < TRANSLATION_WORKERS; worker += 1) void translateNext();
 
-    if (!expandedIds[id]) {
-      const article = items.find((item) => item.id === id);
-      void loadArticleDetails(id, article?.sourceLinks[0]?.url ?? article?.url);
-    }
-  }, [expandedIds, filteredItems, items, loadArticleDetails]);
+    return () => {
+      cancelled = true;
+    };
+  }, [stories, translateLimit, translationLanguage, translateArticle, translationRetry]);
 
-  const refreshStatus = new Date(lastRefreshedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-  const scrollToTop = useCallback(() => {
-    feedListRef.current?.scrollToOffset({ offset: 0, animated: true });
+  const selectCategory = useCallback((id: CategoryId) => {
+    setActiveCategory(id);
+    setTranslateLimit(TRANSLATE_AHEAD);
+  }, []);
+  const handleViewableChange = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const last = viewableItems[viewableItems.length - 1]?.index ?? 0;
+    // Grows in steps, so scrolling does not restart translation for every story.
+    setTranslateLimit((current) => (last + TRANSLATE_AHEAD / 2 > current ? last + TRANSLATE_AHEAD : current));
   }, []);
 
-  const handleCategoryPress = useCallback((categoryId: CategoryId) => {
-    setActiveCategory(categoryId);
-    const index = visibleCategories.findIndex((item) => item.id === categoryId);
-    if (index >= 0) {
-      requestAnimationFrame(() => {
-        categoryListRef.current?.scrollToIndex({
-          index,
-          animated: true,
-          viewPosition: 0.5,
-        });
-      });
-    }
-  }, [visibleCategories]);
+  const loadDetails = useCallback(
+    (article: Article) => void loadArticleDetails(article.id, article.sourceLinks),
+    [loadArticleDetails],
+  );
 
-  const shouldAllowArticleNavigation = useCallback((requestUrl: string) => {
-   if (!selectedSourceUrl) {
-     return false;
-   }
+  const expandArticle = useCallback((article: Article) => {
+    setExpandedIds((current) => ({ ...current, [article.id]: true }));
+    loadDetails(article);
+  }, [loadDetails]);
 
-   try {
-     const allowed = new URL(selectedSourceUrl);
-     const next = new URL(requestUrl);
+  const isLoadingFeed = items.length === 0 && (initialLoading || isRefreshing);
+  const placeholderStatus = !settingsReady || isLoadingFeed ? 'loading' : items.length === 0 ? 'failed' : 'empty';
+  const updatedLabel = isLoadingFeed
+    ? 'Loading…'
+    : items.length === 0
+      ? 'Not updated'
+      : `Updated ${new Date(lastRefreshedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const translationLabel = translationFailed ? 'Translation unavailable' : 'Translated';
+  const statusLabel = translationLanguage ? `${updatedLabel} · ${translationLabel}` : updatedLabel;
+  const showRefreshSpinner = isRefreshing || isLoadingFeed;
+  const retryFeed = useCallback(() => void refreshFeed(), [refreshFeed]);
 
-     if (!['http:', 'https:'].includes(next.protocol)) {
-       return false;
-     }
+  const openSettings = useCallback(() => router.push('/settings'), [router]);
+  const handlePullToRefresh = useCallback(() => {
+    void refreshFeed({ force: true });
+    restartRefreshTimer();
+  }, [refreshFeed, restartRefreshTimer]);
+  const renderCategory = useCallback(({ item }: { item: CategoryOption }) => (
+    <CategoryPill
+      id={item.id}
+      label={item.label}
+      active={activeCategory === item.id}
+      palette={palette}
+      onSelect={selectCategory}
+    />
+  ), [activeCategory, palette]);
+  const closeSource = useCallback(() => setSelectedSourceUrl(null), []);
 
-     return next.origin === allowed.origin;
-   } catch {
-     return requestUrl === selectedSourceUrl;
-   }
-  }, [selectedSourceUrl]);
-
-  const renderArticle = useCallback(({ item }: { item: Article }) => {
+  const renderArticle = useCallback(({ item, index }: { item: Article; index: number }) => {
     const translatedArticle = translatedArticleMap[item.id]
       ? {
           ...item,
           title: translatedArticleMap[item.id].title || item.title,
-          summary: translatedArticleMap[item.id].summary || item.summary,
+          // Without a summary of its own, the text is the headline again: keep the summary empty.
+          summary: item.summary?.trim() ? translatedArticleMap[item.id].summary || item.summary : item.summary,
           content: translatedArticleMap[item.id].summary || item.content,
         }
       : item;
@@ -356,161 +331,87 @@ export default function HomeScreen() {
     return (
       <NewsCard
         article={translatedArticle}
+        rank={index < hotCount ? index + 1 : undefined}
+        heading={index === 0 && hotCount > 0 ? 'Hot today' : index === hotCount ? 'More news' : undefined}
         expanded={Boolean(expandedIds[item.id])}
         details={translatedDetails}
-        onRetryDetails={() => void loadArticleDetails(item.id, item.sourceLinks[0]?.url ?? item.url)}
-        onToggleExpand={() => toggleExpanded(item.id)}
-        onOpenSource={(url) => {
-          setSelectedSourceUrl(url);
-          setSelectedArticleId(item.id);
-        }}
-        darkMode={themeMode === 'dark'}
+        palette={palette}
+        onExpand={expandArticle}
+        onRetryDetails={loadDetails}
+        onOpenSource={setSelectedSourceUrl}
       />
     );
-  }, [detailsByArticleId, expandedIds, loadArticleDetails, themeMode, toggleExpanded, translateArticle, translatedArticleMap, translatedDetailMap]);
+  }, [detailsByArticleId, expandArticle, expandedIds, hotCount, loadDetails, palette, translatedArticleMap, translatedDetailMap]);
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: palette.surface }]}>
       <StatusBar barStyle={themeMode === 'dark' ? 'light-content' : 'dark-content'} />
 
       <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open settings"
+          onPress={openSettings}
+          style={[styles.iconButton, { backgroundColor: palette.soft }]}
+        >
+          <Ionicons name="settings-outline" size={21} color={palette.title} />
+        </Pressable>
+
         <View style={styles.titleWrap}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            onPress={() => router.push('/settings')}
-            style={[styles.iconButton, { backgroundColor: palette.soft, borderColor: palette.soft }]}
-          >
-            <Text style={[styles.iconText, { color: palette.title }]}>☰</Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Scroll to the top of the news feed"
-            onPress={scrollToTop}
-            style={styles.titlePressable}
-          >
-            <Text style={[styles.title, { color: palette.title }]} numberOfLines={1} ellipsizeMode="tail">X2 News</Text>
-          </Pressable>
-          {translationLanguage ? (
-            <Text style={[styles.translatedBadge, { color: palette.muted }]}>{'Translated'}</Text>
-          ) : null}
+          <Text style={[styles.title, { color: palette.title }]} numberOfLines={1}>X2 News</Text>
+          <Text style={[styles.status, { color: palette.muted }]} numberOfLines={1}>{statusLabel}</Text>
         </View>
 
-        <View style={styles.headerActions}>
-          <Text style={[styles.bannerText, { color: palette.muted }]}>{refreshStatus}</Text>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Refresh feeds"
-            onPress={() => void refreshFeed()}
-            disabled={isRefreshing}
-            style={[
-              styles.iconButton,
-              styles.refreshButton,
-              { backgroundColor: palette.soft, borderColor: palette.soft },
-              isRefreshing && styles.refreshButtonDisabled,
-            ]}
-          >
-            <Text style={[styles.iconText, { color: palette.title }]}>{isRefreshing ? '⏳' : '↻'}</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refresh feeds"
+          accessibilityState={{ busy: showRefreshSpinner }}
+          onPress={retryFeed}
+          disabled={showRefreshSpinner}
+          style={[styles.iconButton, { backgroundColor: palette.soft }]}
+        >
+          {showRefreshSpinner ? (
+            <ActivityIndicator size="small" color={palette.accent} />
+          ) : (
+            <Ionicons name="refresh" size={22} color={palette.title} />
+          )}
+        </Pressable>
       </View>
 
-      <View style={styles.contentArea}>
-        <FlatList
-          ref={feedListRef}
-          data={filteredItems}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.feedList}
-          showsVerticalScrollIndicator={false}
-          snapToInterval={220}
-          snapToAlignment="start"
-          decelerationRate="fast"
-          getItemLayout={(_, index) => ({ length: 220, offset: index * 220, index })}
-          onScrollToIndexFailed={({ index }) => {
-            feedListRef.current?.scrollToOffset({
-              offset: index * 220,
-              animated: false,
-            });
-          }}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={() => {
-                void refreshFeed({ force: true });
-                restartRefreshTimer();
-              }}
-              tintColor={palette.accent}
-              colors={[palette.accent]}
-            />
-          }
-          renderItem={renderArticle}
-          ListEmptyComponent={
-            !settingsReady ? (
-              <View style={[styles.emptyState, { backgroundColor: palette.surface, borderColor: palette.border }]}> 
-                <Text style={[styles.emptyTitle, { color: palette.title }]}>Loading news</Text>
-              </View>
-            ) : (
-              <View style={[styles.emptyState, { backgroundColor: palette.surface, borderColor: palette.border }]}> 
-                <Text style={[styles.emptyTitle, { color: palette.title }]}>No stories in this view</Text>
-                <Text style={[styles.emptyBody, { color: palette.body }]}>Try another category or turn a feed back on in Settings.</Text>
-              </View>
-            )
-          }
-        />
-      </View>
+      <FlatList
+        key={activeCategory}
+        style={styles.feed}
+        data={stories}
+        keyExtractor={getItemId}
+        contentContainerStyle={styles.feedList}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handlePullToRefresh}
+            tintColor={palette.accent}
+            colors={[palette.accent]}
+          />
+        }
+        renderItem={renderArticle}
+        onViewableItemsChanged={handleViewableChange}
+        removeClippedSubviews={false}
+        ListEmptyComponent={
+          <FeedPlaceholder status={placeholderStatus} palette={palette} onRetry={retryFeed} />
+        }
+      />
 
-      <View style={styles.categoryBar}>
+      <View style={[styles.categoryBar, { backgroundColor: palette.surface, borderTopColor: palette.border }]}>
         <FlatList
-          ref={categoryListRef}
           data={visibleCategories}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryList}
-          keyExtractor={(item) => item.id}
-          onScrollToIndexFailed={({ index }) => {
-            categoryListRef.current?.scrollToOffset({
-              offset: index * 90,
-              animated: false,
-            });
-          }}
-          renderItem={({ item }) => (
-            <CategoryPill
-              label={item.label}
-              active={activeCategory === item.id}
-              onPress={() => handleCategoryPress(item.id)}
-            />
-          )}
+          keyExtractor={getItemId}
+          renderItem={renderCategory}
         />
       </View>
 
-      <Modal visible={selectedSourceUrl !== null} animationType="slide" transparent={false} onRequestClose={() => setSelectedSourceUrl(null)}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: palette.background }}>
-          {selectedSourceUrl ? (
-            <WebView
-              source={{ uri: selectedSourceUrl }}
-              startInLoadingState
-              style={styles.webView}
-              onShouldStartLoadWithRequest={(request) => shouldAllowArticleNavigation(request.url)}
-            />
-          ) : null}
-
-          <View style={styles.modalFooter}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close story"
-              onPress={() => {
-                setSelectedSourceUrl(null);
-                setSelectedArticleId(null);
-              }}
-              style={[styles.modalCloseButton, { backgroundColor: palette.soft, borderColor: palette.border }]}
-            >
-              <Text style={[styles.modalCloseText, { color: palette.title }]}>✕</Text>
-            </Pressable>
-          </View>
-        </SafeAreaView>
-      </Modal>
+      <ArticleBrowser url={selectedSourceUrl} onClose={closeSource} palette={palette} />
     </SafeAreaView>
   );
 }
@@ -522,145 +423,43 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 8,
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
   },
   titleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
     flex: 1,
-    marginRight: 8,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginLeft: 8,
-    flexShrink: 0,
-  },
-  eyebrow: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.1,
-    textTransform: 'uppercase',
-  },
-  titlePressable: {
-    flexShrink: 1,
-    minWidth: 0,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '800',
-    flexShrink: 1,
-    lineHeight: 24,
-    includeFontPadding: false,
-    textAlign: 'left',
-    minWidth: 0,
+    fontSize: 24,
+    ...fonts.bold,
+    lineHeight: 29,
   },
-  translatedBadge: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  iconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  refreshButton: {
-    minWidth: 44,
-  },
-  refreshButtonDisabled: {
-    opacity: 0.6,
-  },
-  iconText: {
-    fontSize: 20,
-    fontWeight: '700',
-    lineHeight: 20,
-  },
-  bannerRow: {
-    paddingHorizontal: 18,
-    marginBottom: 6,
-  },
-  bannerText: {
-    fontSize: 10,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  contentArea: {
-    flex: 1,
-  },
-  categoryBar: {
-    height: 58,
-    justifyContent: 'center',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(148, 163, 184, 0.18)',
-    paddingHorizontal: 14,
-    paddingBottom: 8,
-  },
-  categoryList: {
-    paddingRight: 20,
-    paddingVertical: 4,
-    alignItems: 'center',
-  },
-  feedList: {
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    paddingBottom: 18,
-  },
-  emptyState: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 18,
-    marginTop: 28,
-  },
-  emptyTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  emptyBody: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  modalFooter: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 22,
-    alignItems: 'flex-end',
-    backgroundColor: 'rgba(15, 23, 42, 0.12)',
-  },
-  modalCloseButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  modalCloseText: {
-    fontSize: 18,
-    fontWeight: '800',
+  status: {
+    ...fonts.regular,
+    fontSize: 13,
     lineHeight: 18,
   },
-  webView: {
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  feed: {
     flex: 1,
+  },
+  feedList: {
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+  },
+  categoryBar: {
+    borderTopWidth: 1,
+    paddingVertical: 8,
+  },
+  categoryList: {
+    paddingLeft: 16,
+    paddingRight: 8,
   },
 });

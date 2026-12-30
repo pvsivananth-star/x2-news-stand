@@ -1,44 +1,44 @@
+import { memo, useCallback } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
+import type { Palette } from '@/src/components/palette';
+import { fonts } from '@/src/components/typography';
+import type { CategoryId } from '@/src/domain/types';
 
 interface CategoryPillProps {
+  id: CategoryId;
   label: string;
   active: boolean;
-  onPress: () => void;
+  palette: Palette;
+  onSelect: (id: CategoryId) => void;
 }
 
-export function CategoryPill({ label, active, onPress }: CategoryPillProps) {
+export const CategoryPill = memo(({ id, label, active, palette, onSelect }: CategoryPillProps) => {
+  const handlePress = useCallback(() => onSelect(id), [id, onSelect]);
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Filter by ${label}`}
-      onPress={onPress}
-      style={[styles.pill, active && styles.activePill]}
+      accessibilityState={{ selected: active }}
+      onPress={handlePress}
+      style={[styles.pill, { backgroundColor: active ? palette.accent : palette.soft }]}
     >
-      <Text style={[styles.label, active && styles.activeLabel]}>{label}</Text>
+      <Text style={[styles.label, { color: active ? palette.onAccent : palette.body }]}>{label}</Text>
     </Pressable>
   );
-}
+});
+CategoryPill.displayName = 'CategoryPill';
 
 const styles = StyleSheet.create({
   pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    backgroundColor: '#111827',
-    borderWidth: 1,
-    borderColor: '#374151',
-    marginRight: 10,
-  },
-  activePill: {
-    backgroundColor: '#f59e0b',
-    borderColor: '#f59e0b',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    marginRight: 8,
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#e5e7eb',
-  },
-  activeLabel: {
-    color: '#111827',
+    fontSize: 14,
+    ...fonts.semiBold,
   },
 });

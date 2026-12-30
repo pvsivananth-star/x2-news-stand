@@ -1,277 +1,263 @@
-import { memo } from 'react';
-import { Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { IconButton } from '@/src/components/IconButton';
+import type { Palette } from '@/src/components/palette';
+import { SelectableText } from '@/src/components/SelectableText';
+import { SourceLinkList } from '@/src/components/SourceLinkList';
+import { fonts } from '@/src/components/typography';
+import { publisherName, publisherOf } from '@/src/domain/hotStories';
 import type { Article } from '@/src/domain/types';
 import type { ArticleDetailsState } from '@/src/hooks/useArticleDetails';
 
 interface NewsCardProps {
   article: Article;
   expanded: boolean;
+  /** Position in the hot list, from 1. */
+  rank?: number;
+  /** Section title shown above this story. */
+  heading?: string;
   details?: ArticleDetailsState;
-  onRetryDetails: () => void;
-  onToggleExpand: () => void;
+  palette: Palette;
+  onExpand: (article: Article) => void;
+  onRetryDetails: (article: Article) => void;
   onOpenSource: (url: string) => void;
-  darkMode: boolean;
 }
+
+const COLLAPSED_STATE = { expanded: false };
 
 function formatRelativeTime(timestamp: number): string {
   const diffMinutes = Math.max(1, Math.round((Date.now() - timestamp) / 60000));
-
-  if (diffMinutes < 60) {
-    return `${diffMinutes}m`;
-  }
+  if (diffMinutes < 60) return `${diffMinutes}m`;
 
   const diffHours = Math.round(diffMinutes / 60);
-  if (diffHours < 24) {
-    return `${diffHours}h`;
-  }
+  if (diffHours < 24) return `${diffHours}h`;
 
-  const diffDays = Math.round(diffHours / 24);
-  return `${diffDays}d`;
+  return `${Math.round(diffHours / 24)}d`;
+}
+
+function countOtherSources(article: Article): number {
+  const lead = publisherOf(article.sourceName);
+  const names = article.sourceLinks.map((link) => publisherOf(link.name ?? link.sourceName));
+  return new Set(names.filter((name) => name !== lead)).size;
 }
 
 const NewsCardComponent = ({
   article,
   expanded,
+  rank,
+  heading,
   details,
+  palette,
+  onExpand,
   onRetryDetails,
-  onToggleExpand,
   onOpenSource,
-  darkMode,
 }: NewsCardProps) => {
-  const primarySource = article.sourceLinks[0]?.url || article.url || 'https://example.com';
+  const primaryUrl = article.sourceLinks[0]?.url ?? article.url;
+  const primaryName = publisherName(article.sourceName) || 'Source';
+  const otherSources = countOtherSources(article);
+  const description = article.summary?.trim() ?? '';
+  const loaded = details?.status === 'success' ? details : undefined;
+  const summary = loaded?.details.summary ?? (description || article.content || '');
+  const imageUrl = loaded?.details.imageUrl ?? article.imageUrl;
+  const publishedLabel = formatRelativeTime(article.publishedAt);
+  const titleStyle = [styles.title, { color: palette.title }];
+  const bodyStyle = [styles.body, { color: palette.body }];
 
-  const handleShare = () => {
-    void Share.share({
-      message: `${article.title}\n${primarySource}`,
-      url: primarySource,
-    });
-  };
-
-  const handleLongPress = () => {
-    const selectionText = [article.title, article.summary, summaryText].filter(Boolean).join('\n\n');
-    if (!selectionText) {
-      return;
-    }
-
-    void Share.share({
-      message: selectionText,
-      title: article.title,
-    });
-  };
-
-  const colors = darkMode
-    ? {
-        card: '#0f172a',
-        cardBorder: '#1f2937',
-        time: '#94a3b8',
-        text: '#f8fafc',
-        body: '#dfe7f5',
-        accent: '#7dd3fc',
-        button: '#111827',
-      }
-    : {
-        card: '#ffffff',
-        cardBorder: '#dfe7f5',
-        time: '#64748b',
-        text: '#0f172a',
-        body: '#334155',
-        accent: '#0369a1',
-        button: '#f1f5f9',
-      };
-
-  const summaryText =
-    details?.status === 'success' ? details.details.summary : article.content || article.summary || '';
-  const paragraphs = summaryText.split('\n\n').filter(Boolean);
-  const storyText = paragraphs.length > 0 ? paragraphs : [''];
-  const descriptionText = article.summary?.trim() ?? '';
+  const handleExpand = useCallback(() => onExpand(article), [article, onExpand]);
+  const handleRetry = useCallback(() => onRetryDetails(article), [article, onRetryDetails]);
+  const [linksVisible, setLinksVisible] = useState(false);
+  const hasSeveralLinks = article.sourceLinks.length > 1;
+  const handleLinkPress = useCallback(() => {
+    if (hasSeveralLinks) setLinksVisible((visible) => !visible);
+    else if (primaryUrl) onOpenSource(primaryUrl);
+  }, [hasSeveralLinks, onOpenSource, primaryUrl]);
+  const handleSelectSource = useCallback((url: string) => {
+    setLinksVisible(false);
+    onOpenSource(url);
+  }, [onOpenSource]);
+  const handleShare = useCallback(() => {
+    void Share.share({ message: [article.title, primaryUrl].filter(Boolean).join('\n'), url: primaryUrl });
+  }, [article.title, primaryUrl]);
 
   return (
-    <Pressable
-      onPress={onToggleExpand}
-      onLongPress={handleLongPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Toggle article details for ${article.title}`}
-    >
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]} accessible>
-        <Text style={[styles.titleText, { color: colors.text }]}>{article.title}</Text>
-
-        {!expanded ? (
-          descriptionText ? (
-            <Text style={[styles.summaryText, { color: colors.body }]} numberOfLines={3}>
-              {descriptionText}
-            </Text>
-          ) : null
-        ) : (
-          <View style={styles.expandedView}>
-            {(details?.status === 'success' ? details.details.imageUrl : undefined) ?? article.imageUrl ? (
-              <Image
-                source={{
-                  uri:
-                    (details?.status === 'success' ? details.details.imageUrl : undefined) ??
-                    article.imageUrl,
-                }}
-                style={styles.articleImage}
-                resizeMode="cover"
-              />
-            ) : null}
-
-            {details?.status === 'loading' ? (
-              <Text style={[styles.summaryText, { color: colors.body }]}>Loading the original article summary…</Text>
-            ) : details?.status === 'error' ? (
-              <View>
-                <Text style={[styles.summaryText, { color: colors.body }]}>{details.message}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={(event) => {
-                    event.stopPropagation();
-                    onRetryDetails();
-                  }}
-                >
-                  <Text style={[styles.summaryText, { color: colors.accent }]}>Try again</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <>
-                <Text style={[styles.summaryLabel, { color: colors.accent }]}>
-                  Summary from the original article
-                </Text>
-                {storyText.map((paragraph, index) => (
-                  <Text key={`${article.id}-p-${index}`} style={[styles.summaryText, { color: colors.body }]}>
-                    {paragraph}
-                  </Text>
-                ))}
-              </>
-            )}
-          </View>
-        )}
-
-        <View style={styles.footerRow}>
-          <View style={styles.metaBlock}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Share article"
-              onPress={(event) => {
-                event.stopPropagation();
-                handleShare();
-              }}
-              style={[styles.shareButton, { backgroundColor: colors.button }]}
-            >
-              <Text style={[styles.shareIcon, { color: colors.accent }]}>↗</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.metaBlockRight}>
-            <Text style={[styles.timeText, { color: colors.time }]}>{formatRelativeTime(article.publishedAt)}</Text>
-
-            {article.sourceLinks.length > 0 && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open original story: ${primarySource}`}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onOpenSource(primarySource);
-                }}
-                style={[styles.sourceLinkButton, { backgroundColor: colors.button }]}
-              >
-                <Text style={[styles.sourceLinkText, { color: colors.accent }]}>{article.sourceName || 'Source'}</Text>
-              </Pressable>
-            )}
-          </View>
+    <View style={[styles.story, { borderBottomColor: palette.border }]}>
+      {heading ? (
+        <Text accessibilityRole="header" style={[styles.heading, { color: palette.title }]}>
+          {heading}
+        </Text>
+      ) : null}
+      <View style={styles.metaRow}>
+        {rank ? (
+          <Text
+            accessibilityLabel={`Hot story number ${rank}`}
+            style={[styles.rank, { backgroundColor: palette.accent, color: palette.onAccent }]}
+          >
+            {rank}
+          </Text>
+        ) : null}
+        <Text style={[styles.source, { color: palette.link }]} numberOfLines={1}>
+          {primaryName}
+        </Text>
+        <Text style={[styles.meta, { color: palette.muted }]} numberOfLines={1}>
+          {otherSources > 0
+            ? `${publishedLabel} · +${otherSources} ${otherSources === 1 ? 'source' : 'sources'}`
+            : publishedLabel}
+        </Text>
+        <View style={styles.actions}>
+          <IconButton
+            name="link-outline"
+            label={hasSeveralLinks ? 'Choose a publisher to open' : `Open original story from ${primaryName}`}
+            role={hasSeveralLinks ? 'button' : 'link'}
+            color={palette.link}
+            onPress={handleLinkPress}
+          />
+          <IconButton
+            name="share-social-outline"
+            label="Share article"
+            role="button"
+            color={palette.link}
+            onPress={handleShare}
+          />
         </View>
       </View>
-    </Pressable>
+
+      {hasSeveralLinks && linksVisible ? (
+        <SourceLinkList links={article.sourceLinks} palette={palette} onOpenSource={handleSelectSource} />
+      ) : null}
+
+      {!expanded ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={article.title}
+          accessibilityHint="Shows the summary"
+          accessibilityState={COLLAPSED_STATE}
+          onPress={handleExpand}
+        >
+          <Text style={titleStyle}>{article.title}</Text>
+          {description ? (
+            <Text style={bodyStyle} numberOfLines={3}>
+              {description}
+            </Text>
+          ) : null}
+        </Pressable>
+      ) : (
+        <View>
+          <SelectableText value={article.title} style={titleStyle} />
+          {imageUrl ? (
+            <Image
+              source={{ uri: imageUrl }}
+              style={[styles.image, { backgroundColor: palette.soft }]}
+              resizeMode="cover"
+            />
+          ) : null}
+
+          {details?.status === 'loading' ? (
+            <View style={styles.loadingRow}>
+              <ActivityIndicator size="small" color={palette.accent} />
+              <Text style={[styles.meta, { color: palette.muted }]}>Loading summary…</Text>
+            </View>
+          ) : details?.status === 'error' && !description ? (
+            <View>
+              <Text style={bodyStyle}>No summary is available for this story. Use the link icon to read it.</Text>
+              <Pressable accessibilityRole="button" onPress={handleRetry} style={styles.retryButton}>
+                <Text style={[styles.retry, { color: palette.link }]}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <Text style={[styles.label, { color: palette.muted }]}>
+                {loaded ? `Summary from ${publisherName(loaded.sourceName) || primaryName}` : `Feed text from ${primaryName}`}
+              </Text>
+              <SelectableText value={summary} style={bodyStyle} />
+            </>
+          )}
+        </View>
+      )}
+    </View>
   );
 };
 
 export const NewsCard = memo(NewsCardComponent);
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 0,
-    borderRadius: 0,
-    paddingVertical: 12,
-    paddingHorizontal: 0,
-    marginBottom: 10,
-    shadowColor: 'transparent',
-    shadowOpacity: 0,
-    shadowOffset: { width: 0, height: 0 },
-    shadowRadius: 0,
-    elevation: 0,
-  },
-  metaBlock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 1,
-    gap: 8,
-  },
-  metaBlockRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 8,
-    flexShrink: 1,
-  },
-  timeText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  sourceLinkButton: {
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sourceLinkText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-  },
-  shareButton: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shareIcon: {
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 12,
-  },
-  titleText: {
+  heading: {
     fontSize: 22,
-    fontWeight: '700',
+    ...fonts.bold,
     lineHeight: 30,
-    marginBottom: 12,
+    marginTop: 12,
   },
-  summaryText: {
-    fontSize: 15,
-    lineHeight: 22,
-    marginBottom: 12,
+  rank: {
+    minWidth: 24,
+    borderRadius: 12,
+    overflow: 'hidden',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    fontSize: 13,
+    ...fonts.bold,
+    textAlign: 'center',
   },
-  summaryLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 8,
-    textTransform: 'uppercase',
+  story: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 8,
   },
-  expandedView: {
-    marginTop: 4,
-  },
-  footerRow: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 8,
-    marginTop: 8,
   },
-  articleImage: {
+  actions: {
+    flexDirection: 'row',
+    marginLeft: 'auto',
+    marginRight: -12,
+  },
+  source: {
+    fontSize: 13,
+    ...fonts.semiBold,
+    flexShrink: 1,
+  },
+  meta: {
+    ...fonts.regular,
+    flexShrink: 0,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  title: {
+    fontSize: 20,
+    ...fonts.semiBold,
+    lineHeight: 28,
+    marginBottom: 6,
+  },
+  body: {
+    ...fonts.regular,
+    fontSize: 16,
+    lineHeight: 25,
+    marginBottom: 8,
+  },
+  label: {
+    fontSize: 13,
+    ...fonts.semiBold,
+    marginBottom: 4,
+  },
+  image: {
     width: '100%',
-    height: 180,
-    borderRadius: 12,
-    marginBottom: 12,
-    backgroundColor: '#cbd5e1',
+    height: 200,
+    borderRadius: 8,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+  },
+  retryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  retry: {
+    fontSize: 14,
+    ...fonts.semiBold,
   },
 });

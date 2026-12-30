@@ -163,13 +163,14 @@
       "name": "Dinamani",
       "language": "ta",
       "type": "rss",
-      "url": "https://www.dinamani.com/rss",
+      "url": "https://www.dinamani.com/stories.rss",
       "categories": [
-        "top-stories"
+        "top-stories",
+        "national"
       ],
-      "status": "pending",
-      "enabled": false,
-      "notes": "Not testable from the checking environment. Test from a phone."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "hindu-tamil-thisai",
@@ -183,6 +184,34 @@
       "status": "pending",
       "enabled": false,
       "notes": "Not testable from the checking environment. Legacy feedburner feeds return zero items."
+    },
+    {
+      "id": "puthiyathalaimurai",
+      "name": "Puthiya Thalaimurai",
+      "language": "ta",
+      "type": "rss",
+      "url": "https://www.puthiyathalaimurai.com/stories.rss",
+      "categories": [
+        "top-stories",
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "polimer-news",
+      "name": "Polimer News",
+      "language": "ta",
+      "type": "rss",
+      "url": "https://www.polimernews.com/rss",
+      "categories": [
+        "top-stories",
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "news18-india",
@@ -384,9 +413,9 @@
       "categories": [
         "sports"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "guardian-uk",
@@ -424,9 +453,9 @@
       "categories": [
         "world"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "guardian-economics",
@@ -449,12 +478,11 @@
       "type": "rss",
       "url": "https://rss.dw.com/rdf/rss-en-all",
       "categories": [
-        "world",
-        "national"
+        "world"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "economist-world-week",
@@ -533,12 +561,11 @@
       "type": "rss",
       "url": "https://feeds.npr.org/1001/rss.xml",
       "categories": [
-        "national",
         "world"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "npr-economy",
@@ -829,13 +856,12 @@
       "type": "rss",
       "url": "https://economictimes.indiatimes.com/rssfeedstopstories.cms",
       "categories": [
-        "top-stories",
         "business",
         "markets"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "livemint-markets",
@@ -846,9 +872,9 @@
       "categories": [
         "markets"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked. Confirm URL form."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "times-of-india-1",
@@ -957,9 +983,9 @@
       "categories": [
         "world"
       ],
-      "status": "candidate",
-      "enabled": false,
-      "notes": "Listed in directories; not checked."
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     },
     {
       "id": "times-of-israel",
@@ -987,6 +1013,150 @@
       "status": "candidate",
       "enabled": false,
       "notes": "Listed in directories; not checked."
+    },
+    {
+      "id": "france-24",
+      "name": "France 24",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.france24.com/en/rss",
+      "categories": [
+        "world"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "indian-express",
+      "name": "The Indian Express",
+      "language": "en",
+      "type": "rss",
+      "url": "https://indianexpress.com/feed/",
+      "categories": [
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "hindustan-times",
+      "name": "Hindustan Times",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
+      "categories": [
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "deccan-herald",
+      "name": "Deccan Herald",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.deccanherald.com/feed",
+      "categories": [
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "new-indian-express",
+      "name": "The New Indian Express",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.newindianexpress.com/feed",
+      "categories": [
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "scroll-in",
+      "name": "Scroll.in",
+      "language": "en",
+      "type": "rss",
+      "url": "https://feeds.feedburner.com/ScrollinArticles.rss",
+      "categories": [
+        "national"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "hindu-businessline",
+      "name": "The Hindu BusinessLine",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.thehindubusinessline.com/feeder/default.rss",
+      "categories": [
+        "business",
+        "markets"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "espn",
+      "name": "ESPN",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.espn.com/espn/rss/news",
+      "categories": [
+        "sports"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "nasa",
+      "name": "NASA",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.nasa.gov/news-release/feed/",
+      "categories": [
+        "science"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "sciencedaily",
+      "name": "ScienceDaily",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.sciencedaily.com/rss/top.xml",
+      "categories": [
+        "science"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
+    },
+    {
+      "id": "stat-news",
+      "name": "STAT",
+      "language": "en",
+      "type": "rss",
+      "url": "https://www.statnews.com/feed/",
+      "categories": [
+        "health-medical"
+      ],
+      "status": "working",
+      "enabled": true,
+      "notes": "Checked 30 Dec 2026: live, articles readable. Enabled by owner. Terms not reviewed."
     }
   ]
 }

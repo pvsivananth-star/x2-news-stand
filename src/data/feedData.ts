@@ -1,7 +1,13 @@
-import type { Article, CategoryId } from '@/src/domain/types';
+import { ALL_CATEGORIES, type Article, type CategoryId, type RawItem } from '@/src/domain/types';
+import { categorizeStory } from '@/src/domain/categorize';
+import { mergeDuplicates } from '@/src/domain/dedupe';
+import { pickHot, withHeat } from '@/src/domain/hotStories';
+import { selectStories, type SelectionLimits } from '@/src/domain/selectStories';
 import feedFile from '../../feeds.json';
 import { activeFeeds, parseFeedConfig } from '@/src/config/feeds';
 import { extractRssDescription } from '@/src/services/rssDescription';
+import { isGoogleNewsUrl, parseGoogleNewsCredit } from '@/src/services/googleNews';
+import { extractRssLink } from '@/src/services/rssLink';
 
 export interface CategoryOption {
   id: CategoryId;
@@ -135,114 +141,38 @@ const parsePublishedAt = (rawDate: string | null | undefined, fallbackIndex: num
   return Date.now() - fallbackIndex * 60 * 60 * 1000;
 };
 
-const CATEGORY_KEYWORDS: Record<CategoryId, string[]> = {
-  'top-stories': ['top stories', 'news', 'latest', 'breaking', 'updates'],
-  local: ['chennai', 'tamil nadu', 'tn', 'local', 'city', 'district', 'municipality', 'traffic', 'water', 'council'],
-  district: ['district', 'taluk', 'municipality', 'collector', 'village', 'block', 'rural', 'panchayat'],
-  national: ['india', 'national', 'government', 'minister', 'parliament', 'delhi', 'state', 'union'],
-  world: ['world', 'international', 'global', 'uk', 'us', 'europe', 'asia', 'africa', 'middle east', 'gaza', 'russia', 'china'],
-  markets: ['market', 'stock', 'shares', 'nifty', 'sensex', 'equity', 'ipo', 'trading', 'bse', 'nse'],
-  business: ['business', 'startup', 'company', 'revenue', 'industry', 'economy', 'trade', 'banking', 'corporate'],
-  technology: ['technology', 'tech', 'ai', 'software', 'app', 'android', 'iphone', 'cloud', 'cyber', 'chip', 'digital'],
-  science: ['science', 'research', 'scientist', 'space', 'satellite', 'lab', 'climate', 'study', 'astronomy'],
-  'health-medical': ['health', 'medical', 'doctor', 'hospital', 'patient', 'fitness', 'wellness', 'disease', 'clinic', 'covid'],
-  politics: ['politics', 'political', 'minister', 'election', 'campaign', 'government', 'policy', 'parliament'],
-  sports: ['sports', 'cricket', 'football', 'tennis', 'match', 'team', 'tournament', 'league', 'cup', 'coach'],
-  entertainment: ['film', 'movie', 'cinema', 'actor', 'actress', 'music', 'series', 'festival', 'theatre', 'entertainment'],
-  lifestyle: ['lifestyle', 'travel', 'food', 'fashion', 'culture', 'wellbeing', 'home', 'garden', 'cooking'],
-  'viral-trending': ['viral', 'trending', 'social media', 'reel', 'meme', 'internet', 'craze', 'popular', 'video'],
-};
+/** Feeds list newest first; some carry 200 items. */
+const MAX_ITEMS_PER_FEED = 60;
 
-const scoreCategory = (text: string, category: CategoryId): number => {
-  const normalized = text.toLowerCase();
-  const keywords = CATEGORY_KEYWORDS[category] ?? [];
-  return keywords.reduce((score, keyword) => score + (normalized.includes(keyword) ? 2 : 0), 0);
-};
+const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId[]): RawItem[] => {
+  const matches = Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)).slice(0, MAX_ITEMS_PER_FEED);
 
-const toArticleCategory = (title: string, description: string, feedCategories: CategoryId[], fallbackIndex: number): CategoryId => {
-  const candidateText = `${title} ${description}`.toLowerCase();
-  const scored = (Object.keys(CATEGORY_KEYWORDS) as CategoryId[]).map((category) => ({
-    category,
-    score: scoreCategory(candidateText, category),
-  })).sort((a, b) => b.score - a.score);
-
-  const matched = scored.find((entry) => entry.score > 0)?.category;
-  if (matched) return matched;
-
-  const preferred = feedCategories.find((category) => category !== 'top-stories');
-  return preferred ?? feedCategories[0] ?? 'top-stories';
-};
-
-const isArticleReachable = async (articleUrl: string): Promise<boolean> => {
-  if (!articleUrl) return false;
-
-  const timeoutMs = 5_000;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const headResponse = await fetch(articleUrl, {
-      method: 'HEAD',
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'User-Agent': 'Mozilla/5.0',
-      },
-    });
-
-    if (headResponse.ok) {
-      return true;
-    }
-
-    const getResponse = await fetch(articleUrl, {
-      method: 'GET',
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'User-Agent': 'Mozilla/5.0',
-      },
-    });
-
-    return getResponse.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
-  }
-};
-
-const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId[]): Article[] => {
-  const matches = Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi));
-
-  const articles: Article[] = [];
+  const articles: RawItem[] = [];
   for (const [index, match] of matches.entries()) {
     const itemXml = match[1] ?? '';
-    const title = firstMatch(itemXml, /<(?:title)\b[^>]*>([\s\S]*?)<\/(?:title)>/i);
-    const link = firstMatch(itemXml, /<(?:link|guid)\b[^>]*>([\s\S]*?)<\/(?:link|guid)>/i);
+    const feedTitle = firstMatch(itemXml, /<(?:title)\b[^>]*>([\s\S]*?)<\/(?:title)>/i);
     const publishedRaw = firstMatch(itemXml, /<(?:pubDate|published|updated|dc:date)\b[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated|dc:date)>/i);
-    const articleUrl = decodeXmlText(link).replace(/\s+/g, '');
+    const articleUrl = extractRssLink(itemXml);
 
-    if (!title || !articleUrl) continue;
+    if (!feedTitle || !articleUrl) continue;
 
-    const storyText = extractArticleText(itemXml);
+    // Google's description is a list of related headlines, not text from the publisher.
+    const isGoogle = isGoogleNewsUrl(articleUrl);
+    const credit = isGoogle ? parseGoogleNewsCredit(itemXml, feedTitle) : null;
+    const title = credit?.title ?? feedTitle;
+    const storyText = isGoogle ? '' : extractArticleText(itemXml);
     const contentText = storyText || title;
     const paragraphs = buildParagraphs(contentText, 4);
     const imageUrl = extractImageUrl(itemXml);
-    const summaryText = extractRssDescription(itemXml);
-    const category = toArticleCategory(`${title} ${storyText}`.trim(), storyText, feedCategories, index);
+    const summaryText = isGoogle ? '' : extractRssDescription(itemXml);
+    const category = categorizeStory(title, summaryText, feedCategories);
     articles.push({
-      id: `${feedName}-${articleUrl}`,
       title,
       url: articleUrl,
       summary: summaryText,
-      sourceName: feedName,
-      sourceLinks: [{ name: feedName, url: articleUrl }],
+      sourceName: credit?.publisher ?? feedName,
       publishedAt: parsePublishedAt(publishedRaw, index),
-      category,
       categories: [category],
-      bookmarked: false,
       imageUrl,
       content: paragraphs.join('\n\n'),
     });
@@ -251,23 +181,22 @@ const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId
   return articles;
 };
 
-const pruneUnreachableArticles = async (articles: Article[]): Promise<Article[]> => {
-  const kept: Article[] = [];
+const FEED_TIMEOUT_MS = 10_000;
+const MAX_AGE_MS = 72 * 60 * 60 * 1000;
+const STORY_LIMITS: SelectionLimits = { total: 300, perCategory: 25, perSourceInCategory: 6 };
 
-  for (const article of articles) {
-    const url = article.url ?? article.sourceLinks[0]?.url;
-    if (!url) {
-      kept.push(article);
-      continue;
-    }
-
-    const reachable = await isArticleReachable(url);
-    if (reachable) {
-      kept.push(article);
-    }
+const fetchFeedXml = async (url: string): Promise<string> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9,*/*;q=0.8' },
+      signal: controller.signal,
+    });
+    return response.ok ? await response.text() : '';
+  } finally {
+    clearTimeout(timeout);
   }
-
-  return kept;
 };
 
 export let FEED_ARTICLES: Article[] = [];
@@ -280,9 +209,7 @@ export const refreshFeedArticles = async (): Promise<Article[]> => {
     const articleLists = await Promise.all(
       feeds.map(async (feed) => {
         try {
-          const response = await fetch(feed.url, { headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9,*/*;q=0.8' } });
-          if (!response.ok) return [];
-          const xml = await response.text();
+          const xml = await fetchFeedXml(feed.url);
           return parseRssItems(xml, feed.name, feed.categories as CategoryId[]);
         } catch {
           return [];
@@ -290,24 +217,17 @@ export const refreshFeedArticles = async (): Promise<Article[]> => {
       }),
     );
 
-    const merged = new Map<string, Article>();
-    for (const list of articleLists) {
-      for (const article of list) {
-        const key = article.url ?? article.id;
-        if (!key) continue;
-        if (!merged.has(key)) {
-          merged.set(key, article);
-        }
-      }
-    }
-
-    const sorted = Array.from(merged.values()).sort((a, b) => b.publishedAt - a.publishedAt).slice(0, 80);
+    const newestFirst = articleLists
+      .flat()
+      .filter((item) => item.publishedAt >= Date.now() - MAX_AGE_MS)
+      .sort((a, b) => b.publishedAt - a.publishedAt);
+    const stories = withHeat(mergeDuplicates(newestFirst), Date.now());
+    const hot = [
+      ...pickHot(stories),
+      ...ALL_CATEGORIES.flatMap((id) => pickHot(stories.filter((story) => story.categories?.includes(id)))),
+    ];
+    const sorted = selectStories(stories, STORY_LIMITS, hot);
     FEED_ARTICLES = sorted;
-    void pruneUnreachableArticles(sorted).then((validated) => {
-      if (validated.length !== sorted.length || validated.some((article, index) => article.id !== sorted[index]?.id)) {
-        FEED_ARTICLES = validated;
-      }
-    }).catch(() => undefined);
     return sorted;
   } catch {
     FEED_ARTICLES = [];

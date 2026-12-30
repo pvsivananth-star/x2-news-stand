@@ -62,3 +62,14 @@ test('the title shown is the primary item title, exactly as published', () => {
   ]);
   assert.equal(out[0].title, published);
 });
+
+test('merged source links keep each publisher\u2019s own URL and headline', () => {
+  const out = mergeDuplicates([
+    raw('Fed holds rates steady this week', 'http://a.example/1?ref=rss', 'A'),
+    raw('Fed holds rates steady', 'https://b.example/1/', 'B'),
+  ]);
+  assert.deepEqual(out[0].sourceLinks, [
+    { name: 'A', title: 'Fed holds rates steady this week', url: 'http://a.example/1?ref=rss' },
+    { name: 'B', title: 'Fed holds rates steady', url: 'https://b.example/1/' },
+  ]);
+});
