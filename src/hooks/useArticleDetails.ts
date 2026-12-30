@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { fetchArticleDetails } from '@/src/services/articleDetails';
 import type { ArticleDetails } from '@/src/services/articleDetails';
+import { isGoogleNewsUrl } from '@/src/services/googleNews';
 import type { SourceLink } from '@/src/domain/types';
 
 export type ArticleDetailsState =
@@ -13,15 +14,15 @@ async function fetchFirstReadable(
   sources: readonly SourceLink[],
 ): Promise<{ details: ArticleDetails; sourceName?: string }> {
   let firstError: unknown;
-  for (const source of sources) {
+  for (const source of sources.filter(({ url }) => !isGoogleNewsUrl(url))) {
     try {
-      const details = await fetchArticleDetails(source.url);
+      const details = await fetchArticleDetails(source.url, source.title);
       return { details, sourceName: source.name ?? source.sourceName };
     } catch (error) {
       firstError ??= error;
     }
   }
-  throw firstError;
+  throw firstError ?? new Error('No source with readable article text.');
 }
 
 export function useArticleDetails() {

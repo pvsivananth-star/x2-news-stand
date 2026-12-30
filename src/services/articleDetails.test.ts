@@ -36,3 +36,17 @@ test('does not invent a summary when the source page has no article text', () =>
     /not contain enough text/,
   );
 });
+
+const paragraph = (text: string): string => `<p>${text} ${'More reported detail follows here. '.repeat(6)}</p>`;
+
+test('skips an article block about a different story', () => {
+  const html = `<article>${paragraph('The bowler denied any bias in cricket selections.')}</article><article>${paragraph('Heavy rain flooded central Chennai streets.')}</article>`;
+  const { summary } = parseArticleDetails(html, 'https://p.example/a', 'Heavy rain floods Chennai');
+  assert.match(summary, /flooded central Chennai/);
+  assert.doesNotMatch(summary, /cricket/);
+});
+
+test('reports no summary when no block matches the headline', () => {
+  const html = `<article>${paragraph('Cricket news here today.')}</article><article>${paragraph('Film news here today.')}</article>`;
+  assert.throws(() => parseArticleDetails(html, 'https://p.example/a', 'Heavy rain floods Chennai'), /not contain enough text/);
+});

@@ -136,7 +136,7 @@ const NewsCardComponent = ({
             </View>
           ) : details?.status === 'error' && !description ? (
             <View>
-              <Text style={bodyStyle}>This publisher does not provide a summary. Use the link icon to read the full story.</Text>
+              <Text style={bodyStyle}>No summary is available for this story. Use the link icon to read it.</Text>
               <Pressable accessibilityRole="button" onPress={handleRetry} style={styles.retryButton}>
                 <Text style={[styles.retry, { color: palette.link }]}>Try again</Text>
               </Pressable>

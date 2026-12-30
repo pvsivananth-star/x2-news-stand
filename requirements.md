@@ -116,7 +116,7 @@ All 14 are on by default.
 ### 4.4 Text as published
 - Titles are shown exactly as the publisher's feed provides them.
 - Cards show the publisher-provided feed description under the headline when available; descriptions are not rewritten.
-- When a card is expanded, the app may fetch the linked public article page to create a concise extractive summary from its text and select its article image. The summary must not add facts or translate the source.
+- When a card is expanded, the app may fetch the linked public article page to create a concise extractive summary from its text and select its article image. The summary must not add facts or translate the source. It keeps the opening sentences and adds the ones most relevant to the headline, in published order, and it uses only text that matches the headline.
 - The article body is processed in memory only; only the generated summary and image URL are kept in the active UI state.
 - If the source page cannot be fetched or has insufficient article text, show the publisher's feed description, labelled as feed text. If there is none, show an explicit unavailable/retry state. Never invent content.
 
@@ -142,7 +142,7 @@ The v1 feed list is in `feeds.json` (last checked 22 Oct 2026). Sections 5.2 and
 - `feeds.json` is the single source of truth for feeds. The earlier `sources.json` is superseded and should be removed once `feeds.json` is approved.
 - A feed is live only when `enabled` is `true` and `status` is `working`. `working` means a successful fetch with items, checked by hand, and terms reviewed.
 - Each source is accessed through an adapter. Adding or replacing a source must not change UI code.
-- Google News search feeds are the fallback where a publisher has no working feed. Each article must show the original publisher's name.
+- Google News search feeds are the fallback where a publisher has no working feed. Each article must show the original publisher's name. Google News links hold no article text, so they have no summary unless another source of the same story does.
 - Duplicate URLs in the source list are removed before verification.
 
 ### 5.1a Public feeds, used as-is

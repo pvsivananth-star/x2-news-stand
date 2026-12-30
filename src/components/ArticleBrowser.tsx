@@ -20,22 +20,25 @@ function parseWebUrl(value: string): URL | null {
   }
 }
 
+/** Ignores http/https and www/mobile variants, which publishers redirect between. */
+const siteOf = (url: URL): string => url.hostname.replace(/^(?:www|m|mobile|amp)\./, '');
+
 const isGoogleHost = (host: string): boolean => host === 'google.com' || host.endsWith('.google.com');
 
 export function ArticleBrowser({ url, onClose, palette }: ArticleBrowserProps) {
-  // Google News links redirect to the publisher, so the first publisher reached becomes the allowed origin.
-  const redirect = useRef<{ from: string; origin: string } | null>(null);
+  // Google News links redirect to the publisher, so the first publisher reached becomes the allowed site.
+  const redirect = useRef<{ from: string; site: string } | null>(null);
   const handleNavigation = useCallback<NavigationHandler>(
     (request) => {
       if (!url) return false;
       const article = parseWebUrl(url);
       const next = parseWebUrl(request.url);
       if (!article || !next) return request.url === url;
-      if (next.origin === article.origin) return true;
+      if (siteOf(next) === siteOf(article)) return true;
       if (article.hostname !== 'news.google.com') return false;
-      if (redirect.current?.from === url) return next.origin === redirect.current.origin;
+      if (redirect.current?.from === url) return siteOf(next) === redirect.current.site;
       if (request.isTopFrame === false) return false;
-      if (!isGoogleHost(next.hostname)) redirect.current = { from: url, origin: next.origin };
+      if (!isGoogleHost(next.hostname)) redirect.current = { from: url, site: siteOf(next) };
       return true;
     },
     [url],
