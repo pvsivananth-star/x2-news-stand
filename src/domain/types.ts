@@ -62,6 +62,8 @@ export interface Article {
   publishedAt: number;
   category?: CategoryId;
   categories?: CategoryId[];
+  /** How widely covered the story is right now. See hotStories.ts. */
+  heat?: number;
   bookmarked?: boolean;
   imageUrl?: string;
   content?: string;

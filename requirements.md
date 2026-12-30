@@ -108,9 +108,11 @@ All 14 are on by default.
 - **Exact duplicates:** items with the same canonical URL merge into one article.
 - **Near duplicates:** titles are normalised (lowercase, punctuation removed, common stop words removed), then compared by Jaccard similarity on their word sets. Titles at or above 0.45 merge into one article (see O3).
 - A merged article keeps the primary title and lists every source in `sourceLinks`. The card shows "+N sources" where N is the number of other sources.
-- **Score:** `sourceCount × 0.5^(ageInHours / 6)`.
-- `sourceCount` is the number of sources reporting the story (1 if not merged).
+- **Hot today:** every category, and Top, opens with its 10 hottest stories from the last 24 hours, numbered. The rest follow newest first.
+- **Heat:** `(publishers + 0.5 × relatedPublishers) × 0.5^(ageInHours / 12)`.
+- `publishers` counts the different publishers reporting the story. `relatedPublishers` (up to 10) counts others with a closely related headline. A topic takes only one of the 10 places.
 - Ties break by newer `publishedAt`.
+- The feed holds roughly 300 to 400 stories from the last 72 hours. Each category first gets up to 25 of its newest stories, spread across publishers; the newest remaining stories fill the rest.
 - A category that is switched off contributes no articles, so its items never receive a score.
 
 ### 4.4 Text as published

@@ -1,5 +1,8 @@
-import type { Article, CategoryId, RawItem } from '@/src/domain/types';
+import { ALL_CATEGORIES, type Article, type CategoryId, type RawItem } from '@/src/domain/types';
+import { categorizeStory } from '@/src/domain/categorize';
 import { mergeDuplicates } from '@/src/domain/dedupe';
+import { pickHot, withHeat } from '@/src/domain/hotStories';
+import { selectStories, type SelectionLimits } from '@/src/domain/selectStories';
 import feedFile from '../../feeds.json';
 import { activeFeeds, parseFeedConfig } from '@/src/config/feeds';
 import { extractRssDescription } from '@/src/services/rssDescription';
@@ -138,46 +141,11 @@ const parsePublishedAt = (rawDate: string | null | undefined, fallbackIndex: num
   return Date.now() - fallbackIndex * 60 * 60 * 1000;
 };
 
-const CATEGORY_KEYWORDS: Record<CategoryId, string[]> = {
-  'top-stories': ['top stories', 'news', 'latest', 'breaking', 'updates'],
-  local: ['chennai', 'tamil nadu', 'tn', 'local', 'city', 'district', 'municipality', 'traffic', 'water', 'council'],
-  district: ['district', 'taluk', 'municipality', 'collector', 'village', 'block', 'rural', 'panchayat'],
-  national: ['india', 'national', 'government', 'minister', 'parliament', 'delhi', 'state', 'union'],
-  world: ['world', 'international', 'global', 'uk', 'us', 'europe', 'asia', 'africa', 'middle east', 'gaza', 'russia', 'china'],
-  markets: ['market', 'stock', 'shares', 'nifty', 'sensex', 'equity', 'ipo', 'trading', 'bse', 'nse'],
-  business: ['business', 'startup', 'company', 'revenue', 'industry', 'economy', 'trade', 'banking', 'corporate'],
-  technology: ['technology', 'tech', 'ai', 'software', 'app', 'android', 'iphone', 'cloud', 'cyber', 'chip', 'digital'],
-  science: ['science', 'research', 'scientist', 'space', 'satellite', 'lab', 'climate', 'study', 'astronomy'],
-  'health-medical': ['health', 'medical', 'doctor', 'hospital', 'patient', 'fitness', 'wellness', 'disease', 'clinic', 'covid'],
-  politics: ['politics', 'political', 'minister', 'election', 'campaign', 'government', 'policy', 'parliament'],
-  sports: ['sports', 'cricket', 'football', 'tennis', 'match', 'team', 'tournament', 'league', 'cup', 'coach'],
-  entertainment: ['film', 'movie', 'cinema', 'actor', 'actress', 'music', 'series', 'festival', 'theatre', 'entertainment'],
-  lifestyle: ['lifestyle', 'travel', 'food', 'fashion', 'culture', 'wellbeing', 'home', 'garden', 'cooking'],
-  'viral-trending': ['viral', 'trending', 'social media', 'reel', 'meme', 'internet', 'craze', 'popular', 'video'],
-};
-
-const scoreCategory = (text: string, category: CategoryId): number => {
-  const normalized = text.toLowerCase();
-  const keywords = CATEGORY_KEYWORDS[category] ?? [];
-  return keywords.reduce((score, keyword) => score + (normalized.includes(keyword) ? 2 : 0), 0);
-};
-
-const toArticleCategory = (title: string, description: string, feedCategories: CategoryId[], fallbackIndex: number): CategoryId => {
-  const candidateText = `${title} ${description}`.toLowerCase();
-  const scored = (Object.keys(CATEGORY_KEYWORDS) as CategoryId[]).map((category) => ({
-    category,
-    score: scoreCategory(candidateText, category),
-  })).sort((a, b) => b.score - a.score);
-
-  const matched = scored.find((entry) => entry.score > 0)?.category;
-  if (matched) return matched;
-
-  const preferred = feedCategories.find((category) => category !== 'top-stories');
-  return preferred ?? feedCategories[0] ?? 'top-stories';
-};
+/** Feeds list newest first; some carry 200 items. */
+const MAX_ITEMS_PER_FEED = 60;
 
 const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId[]): RawItem[] => {
-  const matches = Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi));
+  const matches = Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)).slice(0, MAX_ITEMS_PER_FEED);
 
   const articles: RawItem[] = [];
   for (const [index, match] of matches.entries()) {
@@ -197,7 +165,7 @@ const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId
     const paragraphs = buildParagraphs(contentText, 4);
     const imageUrl = extractImageUrl(itemXml);
     const summaryText = isGoogle ? '' : extractRssDescription(itemXml);
-    const category = toArticleCategory(`${title} ${storyText}`.trim(), storyText, feedCategories, index);
+    const category = categorizeStory(title, summaryText, feedCategories);
     articles.push({
       title,
       url: articleUrl,
@@ -214,9 +182,8 @@ const parseRssItems = (xml: string, feedName: string, feedCategories: CategoryId
 };
 
 const FEED_TIMEOUT_MS = 10_000;
-const MAX_STORIES = 80;
-/** Limits the pairwise title comparison, which runs on the JS thread. */
-const MAX_ITEMS_TO_MERGE = 240;
+const MAX_AGE_MS = 72 * 60 * 60 * 1000;
+const STORY_LIMITS: SelectionLimits = { total: 300, perCategory: 25, perSourceInCategory: 6 };
 
 const fetchFeedXml = async (url: string): Promise<string> => {
   const controller = new AbortController();
@@ -252,9 +219,14 @@ export const refreshFeedArticles = async (): Promise<Article[]> => {
 
     const newestFirst = articleLists
       .flat()
-      .sort((a, b) => b.publishedAt - a.publishedAt)
-      .slice(0, MAX_ITEMS_TO_MERGE);
-    const sorted = mergeDuplicates(newestFirst).slice(0, MAX_STORIES);
+      .filter((item) => item.publishedAt >= Date.now() - MAX_AGE_MS)
+      .sort((a, b) => b.publishedAt - a.publishedAt);
+    const stories = withHeat(mergeDuplicates(newestFirst), Date.now());
+    const hot = [
+      ...pickHot(stories),
+      ...ALL_CATEGORIES.flatMap((id) => pickHot(stories.filter((story) => story.categories?.includes(id)))),
+    ];
+    const sorted = selectStories(stories, STORY_LIMITS, hot);
     FEED_ARTICLES = sorted;
     return sorted;
   } catch {

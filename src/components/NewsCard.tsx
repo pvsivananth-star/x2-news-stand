@@ -4,12 +4,17 @@ import { IconButton } from '@/src/components/IconButton';
 import type { Palette } from '@/src/components/palette';
 import { SelectableText } from '@/src/components/SelectableText';
 import { SourceLinkList } from '@/src/components/SourceLinkList';
+import { publisherOf } from '@/src/domain/hotStories';
 import type { Article } from '@/src/domain/types';
 import type { ArticleDetailsState } from '@/src/hooks/useArticleDetails';
 
 interface NewsCardProps {
   article: Article;
   expanded: boolean;
+  /** Position in the hot list, from 1. */
+  rank?: number;
+  /** Section title shown above this story. */
+  heading?: string;
   details?: ArticleDetailsState;
   palette: Palette;
   onExpand: (article: Article) => void;
@@ -30,13 +35,16 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 function countOtherSources(article: Article): number {
-  const names = article.sourceLinks.map((link) => link.name ?? link.sourceName);
-  return new Set(names.filter((name) => name !== article.sourceName)).size;
+  const lead = publisherOf(article.sourceName);
+  const names = article.sourceLinks.map((link) => publisherOf(link.name ?? link.sourceName));
+  return new Set(names.filter((name) => name !== lead)).size;
 }
 
 const NewsCardComponent = ({
   article,
   expanded,
+  rank,
+  heading,
   details,
   palette,
   onExpand,
@@ -72,7 +80,20 @@ const NewsCardComponent = ({
 
   return (
     <View style={[styles.story, { borderBottomColor: palette.border }]}>
+      {heading ? (
+        <Text accessibilityRole="header" style={[styles.heading, { color: palette.title }]}>
+          {heading}
+        </Text>
+      ) : null}
       <View style={styles.metaRow}>
+        {rank ? (
+          <Text
+            accessibilityLabel={`Hot story number ${rank}`}
+            style={[styles.rank, { backgroundColor: palette.accent, color: palette.onAccent }]}
+          >
+            {rank}
+          </Text>
+        ) : null}
         <Text style={[styles.source, { color: palette.link }]} numberOfLines={1}>
           {primaryName}
         </Text>
@@ -158,6 +179,21 @@ const NewsCardComponent = ({
 export const NewsCard = memo(NewsCardComponent);
 
 const styles = StyleSheet.create({
+  heading: {
+    fontSize: 20,
+    fontWeight: '800',
+    marginTop: 10,
+  },
+  rank: {
+    minWidth: 24,
+    borderRadius: 12,
+    overflow: 'hidden',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
   story: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingBottom: 6,

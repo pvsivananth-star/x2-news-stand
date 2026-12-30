@@ -17,6 +17,7 @@ import { FeedPlaceholder } from '@/src/components/FeedPlaceholder';
 import { NewsCard } from '@/src/components/NewsCard';
 import { getPalette } from '@/src/components/palette';
 import { CATEGORY_OPTIONS, FEED_ARTICLES, refreshFeedArticles, type CategoryOption } from '@/src/data/feedData';
+import { hotFirst } from '@/src/domain/hotStories';
 import type { Article, CategoryId } from '@/src/domain/types';
 import { useArticleDetails } from '@/src/hooks/useArticleDetails';
 import { useAppTheme } from '@/src/hooks/useAppTheme';
@@ -24,6 +25,8 @@ import { appSettings, DEFAULT_CATEGORY_STATE, hydrateSettings } from '@/src/stat
 import { translateText } from '@/src/services/translation';
 
 const DEFAULT_CATEGORY: CategoryId = 'top-stories';
+/** Stories translated at once, so a long feed does not flood the translator. */
+const TRANSLATION_WORKERS = 4;
 const getItemId = (item: { id: string }): string => item.id;
 
 export default function HomeScreen() {
@@ -49,13 +52,10 @@ export default function HomeScreen() {
   const [translatedArticleMap, setTranslatedArticleMap] = useState<Record<string, { title: string; summary: string }>>({});
   const [translatedDetailMap, setTranslatedDetailMap] = useState<Record<string, string>>({});
   const translationCacheRef = useRef<Map<string, string>>(new Map());
-  const articleTranslationQueueRef = useRef<Set<string>>(new Set());
   const detailTranslationQueueRef = useRef<Set<string>>(new Set());
-  const translationExecutionRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     translationCacheRef.current.clear();
-    articleTranslationQueueRef.current.clear();
     detailTranslationQueueRef.current.clear();
     setTranslatedArticleMap({});
     setTranslatedDetailMap({});
@@ -151,36 +151,30 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!translationLanguage) {
-      translationExecutionRef.current.clear();
       return;
     }
 
-    const pendingArticleIds = new Set(items.map((article) => article.id));
-    const articleTasks = items.map(async (article) => {
-      if (articleTranslationQueueRef.current.has(article.id)) {
-        return;
-      }
-
-      articleTranslationQueueRef.current.add(article.id);
-      translationExecutionRef.current.add(article.id);
-
-      try {
+    let cancelled = false;
+    const queue = items.values();
+    const translateNext = async (): Promise<void> => {
+      for (const article of queue) {
+        if (cancelled) return;
         const translated = await translateArticle(article);
+        if (cancelled) return;
         setTranslatedArticleMap((current) => ({
           ...current,
           [article.id]: {
-            title: translated.title ?? article.title,
-            summary: translated.summary ?? translated.content ?? article.summary ?? '',
+            title: translated.title,
+            summary: translated.summary ?? '',
           },
         }));
-      } finally {
-        articleTranslationQueueRef.current.delete(article.id);
-        translationExecutionRef.current.delete(article.id);
-        pendingArticleIds.delete(article.id);
       }
-    });
+    };
+    for (let worker = 0; worker < TRANSLATION_WORKERS; worker += 1) void translateNext();
 
-    void Promise.allSettled(articleTasks);
+    return () => {
+      cancelled = true;
+    };
   }, [items, translationLanguage, translateArticle]);
 
   useEffect(() => {
@@ -252,6 +246,8 @@ export default function HomeScreen() {
     [items, activeCategory, enabledCategories],
   );
 
+  const { stories, hotCount } = useMemo(() => hotFirst(filteredItems), [filteredItems]);
+
   const loadDetails = useCallback(
     (article: Article) => void loadArticleDetails(article.id, article.sourceLinks),
     [loadArticleDetails],
@@ -289,7 +285,7 @@ export default function HomeScreen() {
   ), [activeCategory, palette]);
   const closeSource = useCallback(() => setSelectedSourceUrl(null), []);
 
-  const renderArticle = useCallback(({ item }: { item: Article }) => {
+  const renderArticle = useCallback(({ item, index }: { item: Article; index: number }) => {
     const translatedArticle = translatedArticleMap[item.id]
       ? {
           ...item,
@@ -313,6 +309,8 @@ export default function HomeScreen() {
     return (
       <NewsCard
         article={translatedArticle}
+        rank={index < hotCount ? index + 1 : undefined}
+        heading={index === 0 && hotCount > 0 ? 'Hot today' : index === hotCount ? 'More news' : undefined}
         expanded={Boolean(expandedIds[item.id])}
         details={translatedDetails}
         palette={palette}
@@ -321,7 +319,7 @@ export default function HomeScreen() {
         onOpenSource={setSelectedSourceUrl}
       />
     );
-  }, [detailsByArticleId, expandArticle, expandedIds, loadDetails, palette, translatedArticleMap, translatedDetailMap]);
+  }, [detailsByArticleId, expandArticle, expandedIds, hotCount, loadDetails, palette, translatedArticleMap, translatedDetailMap]);
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.surface }]}>
@@ -361,7 +359,7 @@ export default function HomeScreen() {
       <FlatList
         key={activeCategory}
         style={styles.feed}
-        data={filteredItems}
+        data={stories}
         keyExtractor={getItemId}
         contentContainerStyle={styles.feedList}
         refreshControl={
