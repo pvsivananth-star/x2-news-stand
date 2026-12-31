@@ -50,3 +50,12 @@ Guidance for AI coding agents working in `x2-forex-app`.
 ## 8. Response Style
 
 - Be concise. Give the actionable steps, not background.
+
+## 9. Context and Tokens
+
+- Before a multi-step task, use the matching skill in `.claude/skills/`.
+- Check size first. Over 500 lines or 200 KB (`feeds.json`, `package-lock.json`, bundles, logs): `rg` or `jq`, then read only the part needed.
+- Keep command output short: counts, `| tail`, 20 lines at most. Join steps in one command.
+- No sub-agents for single lookups. No polling: run long jobs in the background.
+- Temporary files go in the scratch folder, not the repo. Delete your own leftovers.
+- When compacting, keep: goal, branch, files changed and why, checks as run, open decisions. Drop raw output, diffs, and dead ends.
