@@ -102,7 +102,10 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.background }]}> 
-      <StatusBar barStyle={themeMode === 'dark' ? 'light-content' : 'dark-content'} />
+      <StatusBar
+        backgroundColor={palette.background}
+        barStyle={themeMode === 'dark' ? 'light-content' : 'dark-content'}
+      />
 
       <View style={[styles.topBar, { backgroundColor: palette.background, borderBottomColor: palette.soft }]}> 
         <Text style={[styles.title, { color: palette.title }]}>Settings</Text>
