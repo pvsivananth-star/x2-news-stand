@@ -7,10 +7,9 @@ description: Verify a change - unit tests, type check, Android and iOS bundling,
 
 Run from the repo root. `<scratch>` is the session's scratch folder; never export into the repo.
 
-1. **Tests and types.** Plain `npm test` fails: Node 20 lacks `--experimental-strip-types`, and newer versions cannot resolve the
-   imports without `.ts`. Run it with Node 24 or newer (`ls ~/.nvm/versions/node`) first in `PATH`, and this resolver:
+1. **Tests and types.**
    ```bash
-   NODE_OPTIONS='--import=data:text/javascript,import{registerHooks}from%22node:module%22;registerHooks({resolve(s,c,n){try{return(n(s,c))}catch(e){if(s[0]===%22.%22)return(n(s+%22.ts%22,c));throw(e)}}})' npm test 2>&1 | grep -E '^ℹ (tests|pass|fail)|^✖'
+   npm test 2>&1 | grep -E '^(ℹ|#) (tests|pass|fail)|^✖|^not ok'
    npm run -s typecheck && echo TYPES_OK
    ```
 2. **Bundling** (about 10 s):
