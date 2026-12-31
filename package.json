@@ -8,7 +8,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/domain/*.test.ts src/config/*.test.ts src/services/*.test.ts src/state/*.test.ts"
+    "test": "node -r sucrase/register/ts --test src/domain/*.test.ts src/config/*.test.ts src/services/*.test.ts src/state/*.test.ts"
   },
   "dependencies": {
     "@expo-google-fonts/hind-madurai": "^0.4.1",
@@ -37,6 +37,7 @@
   "devDependencies": {
     "@react-native-community/cli": "^13.5.1",
     "@types/react": "~18.3.0",
+    "sucrase": "3.35.0",
     "typescript": "~5.3.3"
   },
   "overrides": {

@@ -1,11 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import feedsJson from '../../feeds.json';
 import { parseFeedConfig, activeFeeds } from './feeds';
 
-const feedsPath = fileURLToPath(new URL('../../feeds.json', import.meta.url));
-const raw: unknown = JSON.parse(readFileSync(feedsPath, 'utf8'));
+const raw: unknown = feedsJson;
 
 test('feeds.json parses and passes validation', () => {
   const cfg = parseFeedConfig(raw);

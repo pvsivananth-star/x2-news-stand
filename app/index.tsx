@@ -345,7 +345,10 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: palette.surface }]}>
-      <StatusBar barStyle={themeMode === 'dark' ? 'light-content' : 'dark-content'} />
+      <StatusBar
+        backgroundColor={palette.surface}
+        barStyle={themeMode === 'dark' ? 'light-content' : 'dark-content'}
+      />
 
       <View style={styles.header}>
         <Pressable
